@@ -8,9 +8,6 @@
 --   qsms     = Editar   → vê os cartões da unidade, analisa, classifica, atribui ações, verifica e encerra
 --   admin    = Administrar → tudo do QSMS + configuração de campos, colunas, listas e matriz de risco
 --
--- Direcionamento: o QSMS direciona o cartão a um departamento (lista 'department') e/ou a uma pessoa responsável
--- (ex.: Imediato, Chefe de Máquinas, Coordenador). Quem recebe vê o cartão, registra ações e a ação tomada.
---
 -- Leitura dos cartões só pelas funções obs_cards_query / obs_card_get: elas aplicam a visibilidade por linha
 -- (meus cartões x cartões da unidade) e a permissão de leitura de cada campo configurável.
 
@@ -21,7 +18,6 @@ create table public.obs_members (
   role text not null check (role in ('observer', 'qsms', 'admin')),
   name text,
   company text,
-  department text,                               -- código da lista 'department' (definido pelo administrador)
   active boolean not null default true,
   created_at timestamptz not null default now(),
   created_by text,
@@ -110,11 +106,6 @@ create table public.obs_cards (
   risk_severity text,
   risk_classified_by text,
   risk_classified_at timestamptz,
-  assigned_department text,                       -- direcionado ao departamento (lista 'department')
-  assigned_email text,                            -- direcionado à pessoa responsável
-  assigned_name text,
-  assigned_by text,
-  assigned_at timestamptz,
   custom jsonb not null default '{}'::jsonb,
   config_version integer,
   closed_at timestamptz,
@@ -127,8 +118,6 @@ create index obs_cards_unit_date on public.obs_cards (unit_id, observed_on desc)
 create index obs_cards_observer on public.obs_cards (unit_id, observer_email);
 create index obs_cards_filled on public.obs_cards (unit_id, filled_by_email);
 create index obs_cards_status on public.obs_cards (unit_id, status);
-create index obs_cards_assigned on public.obs_cards (unit_id, assigned_email);
-create index obs_cards_assigned_dep on public.obs_cards (unit_id, assigned_department);
 
 create table public.obs_actions (
   id uuid primary key default gen_random_uuid(),
@@ -138,7 +127,6 @@ create table public.obs_actions (
   description text not null check (char_length(description) between 1 and 4000),
   responsible_email text not null,
   responsible_name text,
-  department text,                                -- departamento da ação (lista 'department')
   due_date date not null,
   status text not null default 'pendente' check (status in ('pendente', 'em_andamento', 'concluida', 'cancelada')),
   execution_text text check (char_length(execution_text) <= 8000),
@@ -231,25 +219,7 @@ language sql stable security definer set search_path = '' as $$
   limit 1
 $$;
 
-create or replace function public.obs_my_department(p_unit uuid) returns text
-language sql stable security definer set search_path = '' as $$
-  select m.department from public.obs_members m
-  where m.unit_id = p_unit and m.active and m.email = public.obs_my_email()
-$$;
-
--- Quem recebeu o cartão: a pessoa direcionada ou, sem pessoa, quem é do departamento direcionado
-create or replace function public.obs_is_assignee(p_card uuid) returns boolean
-language sql stable security definer set search_path = '' as $$
-  select exists (
-    select 1 from public.obs_cards c
-    where c.id = p_card and public.obs_can(c.unit_id, 'observer') and (
-      c.assigned_email = public.obs_my_email()
-      or (c.assigned_email is null and c.assigned_department is not null and c.assigned_department = public.obs_my_department(c.unit_id)))
-  )
-$$;
-
--- Pode ver o cartão: QSMS/Admin da unidade, quem observou, quem preencheu, quem recebeu o direcionamento,
--- o departamento direcionado, responsável por uma ação ou quem é do departamento de uma ação
+-- Pode ver o cartão: QSMS/Admin da unidade, quem observou, quem preencheu ou responsável por uma ação
 create or replace function public.obs_can_see_card(p_card uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
@@ -258,10 +228,7 @@ language sql stable security definer set search_path = '' as $$
       public.obs_can(c.unit_id, 'qsms')
       or (public.obs_can(c.unit_id, 'observer') and (
         c.observer_email = public.obs_my_email() or c.filled_by_email = public.obs_my_email()
-        or c.assigned_email = public.obs_my_email()
-        or (c.assigned_department is not null and c.assigned_department = public.obs_my_department(c.unit_id))
-        or exists (select 1 from public.obs_actions x where x.card_id = c.id and (x.responsible_email = public.obs_my_email()
-             or (x.department is not null and x.department = public.obs_my_department(c.unit_id)))))))
+        or exists (select 1 from public.obs_actions x where x.card_id = c.id and x.responsible_email = public.obs_my_email()))))
   )
 $$;
 
@@ -304,14 +271,12 @@ $$;
 -- Lista: p_scope = 'mine' (observei, preenchi ou tenho ação) | 'unit' (QSMS/Admin)
 create or replace function public.obs_cards_query(p_unit uuid, p_scope text default 'mine') returns setof jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v_role text := public.obs_role(p_unit); v_me text := public.obs_my_email(); v_dep text := public.obs_my_department(p_unit);
+declare v_role text := public.obs_role(p_unit); v_me text := public.obs_my_email();
 begin
   if v_role is null then raise exception 'OBS_FORBIDDEN'; end if;
   if p_scope = 'unit' and v_role not in ('qsms', 'admin') then raise exception 'OBS_FORBIDDEN'; end if;
   return query
     select public.obs_card_json(c, v_role) || jsonb_build_object(
-      'departments', (select coalesce(jsonb_agg(distinct d), '[]'::jsonb) from (
-          select c.assigned_department as d union select x.department from public.obs_actions x where x.card_id = c.id and x.status <> 'cancelada') s where d is not null),
       'actions_total', (select count(*) from public.obs_actions x where x.card_id = c.id and x.status <> 'cancelada'),
       'actions_open', (select count(*) from public.obs_actions x where x.card_id = c.id and x.status in ('pendente', 'em_andamento')),
       'actions_overdue', (select count(*) from public.obs_actions x where x.card_id = c.id and x.status in ('pendente', 'em_andamento') and x.due_date < current_date),
@@ -320,9 +285,8 @@ begin
     from public.obs_cards c
     where c.unit_id = p_unit and (
       p_scope = 'unit'
-      or c.observer_email = v_me or c.filled_by_email = v_me or c.assigned_email = v_me
-      or (v_dep is not null and c.assigned_department = v_dep)
-      or exists (select 1 from public.obs_actions x where x.card_id = c.id and (x.responsible_email = v_me or (v_dep is not null and x.department = v_dep))))
+      or c.observer_email = v_me or c.filled_by_email = v_me
+      or exists (select 1 from public.obs_actions x where x.card_id = c.id and x.responsible_email = v_me))
     order by c.observed_on desc, c.created_at desc;
 end $$;
 
@@ -338,7 +302,7 @@ end $$;
 -- Ações (para a lista de vencidas e o painel): só as de cartões que a pessoa vê
 create or replace function public.obs_actions_query(p_unit uuid, p_scope text default 'mine') returns setof jsonb
 language plpgsql stable security definer set search_path = '' as $$
-declare v_role text := public.obs_role(p_unit); v_me text := public.obs_my_email(); v_dep text := public.obs_my_department(p_unit);
+declare v_role text := public.obs_role(p_unit); v_me text := public.obs_my_email();
 begin
   if v_role is null then raise exception 'OBS_FORBIDDEN'; end if;
   if p_scope = 'unit' and v_role not in ('qsms', 'admin') then raise exception 'OBS_FORBIDDEN'; end if;
@@ -347,8 +311,7 @@ begin
       'company', c.company, 'location', c.location, 'risk_class', c.risk_class)
     from public.obs_actions x join public.obs_cards c on c.id = x.card_id
     where x.unit_id = p_unit and (
-      p_scope = 'unit' or x.responsible_email = v_me or c.observer_email = v_me or c.filled_by_email = v_me or c.assigned_email = v_me
-      or (v_dep is not null and (x.department = v_dep or c.assigned_department = v_dep)))
+      p_scope = 'unit' or x.responsible_email = v_me or c.observer_email = v_me or c.filled_by_email = v_me)
     order by x.due_date, x.seq;
 end $$;
 
@@ -616,7 +579,7 @@ begin
   if c.id is null or not public.obs_can_see_card(p_card) then raise exception 'OBS_FORBIDDEN'; end if;
   if c.status = 'encerrado' then raise exception 'OBS_CLOSED'; end if;
   select * into v_a from public.obs_actor(c.unit_id);
-  if not (public.obs_can(c.unit_id, 'qsms') or public.obs_is_assignee(c.id) or exists (select 1 from public.obs_actions x where x.card_id = c.id and x.responsible_email = v_a.email)) then
+  if not (public.obs_can(c.unit_id, 'qsms') or exists (select 1 from public.obs_actions x where x.card_id = c.id and x.responsible_email = v_a.email)) then
     raise exception 'OBS_FORBIDDEN';
   end if;
   if coalesce(trim(p_text), '') = '' or char_length(p_text) > 8000 then raise exception 'OBS_REQUIRED:action_taken'; end if;
@@ -625,58 +588,27 @@ begin
   perform public.obs_log(c, 'action_taken', 'action_taken', c.action_taken, trim(p_text), null);
 end $$;
 
-create or replace function public.obs_add_action(p_card uuid, p_description text, p_responsible text, p_due date, p_department text default null) returns jsonb
+create or replace function public.obs_add_action(p_card uuid, p_description text, p_responsible text, p_due date) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare c public.obs_cards; v_a record; v_seq int; v_id uuid; v_resp_name text; v_resp_dep text; v_dep text; v_resp text := lower(trim(p_responsible));
-begin
-  select * into c from public.obs_cards where id = p_card for update;
-  -- QSMS, ou quem recebeu o cartão direcionado (ex.: Chefe de Máquinas distribui a ação na equipe)
-  if c.id is null or not (public.obs_can(c.unit_id, 'qsms') or public.obs_is_assignee(p_card)) then raise exception 'OBS_FORBIDDEN'; end if;
-  if c.status = 'encerrado' then raise exception 'OBS_CLOSED'; end if;
-  if coalesce(trim(p_description), '') = '' then raise exception 'OBS_REQUIRED:action_description'; end if;
-  if p_due is null then raise exception 'OBS_REQUIRED:due_date'; end if;
-  select coalesce(m.name, a.name, m.email), m.department into v_resp_name, v_resp_dep
-  from public.obs_members m left join public.access_list a on a.email = m.email
-  where m.unit_id = c.unit_id and m.email = v_resp and m.active;
-  if v_resp_name is null then raise exception 'OBS_RESPONSIBLE_INVALID'; end if;
-  v_dep := coalesce(nullif(trim(p_department), ''), v_resp_dep);
-  if v_dep is not null and not public.obs_option_ok(c.unit_id, 'department', v_dep) then raise exception 'OBS_OPTION_INVALID:department'; end if;
-  select * into v_a from public.obs_actor(c.unit_id);
-  select coalesce(max(seq), 0) + 1 into v_seq from public.obs_actions where card_id = p_card;
-  insert into public.obs_actions (card_id, unit_id, seq, description, responsible_email, responsible_name, department, due_date, created_by, created_by_name)
-  values (p_card, c.unit_id, v_seq, trim(p_description), v_resp, v_resp_name, v_dep, p_due, v_a.email, v_a.name)
-  returning id into v_id;
-  perform public.obs_log(c, 'action_added', 'action', v_dep, v_seq || ' · ' || v_resp_name || ' · ' || to_char(p_due, 'DD/MM/YYYY'), trim(p_description), v_id);
-  perform public.obs_recalc_status(p_card);
-  return jsonb_build_object('id', v_id, 'seq', v_seq);
-end $$;
-
--- Direcionar o cartão a um departamento e/ou pessoa responsável (QSMS). Vazio nos dois = tira o direcionamento.
-create or replace function public.obs_direct(p_card uuid, p_department text, p_responsible text, p_comment text default null) returns void
-language plpgsql security definer set search_path = '' as $$
-declare c public.obs_cards; v_a record; v_dep text := nullif(trim(p_department), ''); v_resp text := nullif(lower(trim(p_responsible)), '');
-  v_name text; v_resp_dep text; v_old text; v_new text;
+declare c public.obs_cards; v_a record; v_seq int; v_id uuid; v_resp_name text; v_resp text := lower(trim(p_responsible));
 begin
   select * into c from public.obs_cards where id = p_card for update;
   if c.id is null or not public.obs_can(c.unit_id, 'qsms') then raise exception 'OBS_FORBIDDEN'; end if;
   if c.status = 'encerrado' then raise exception 'OBS_CLOSED'; end if;
-  if v_resp is not null then
-    select coalesce(m.name, a.name, m.email), m.department into v_name, v_resp_dep
-    from public.obs_members m left join public.access_list a on a.email = m.email
-    where m.unit_id = c.unit_id and m.email = v_resp and m.active;
-    if v_name is null then raise exception 'OBS_RESPONSIBLE_INVALID'; end if;
-    v_dep := coalesce(v_dep, v_resp_dep);
-  end if;
-  if v_dep is not null and not public.obs_option_ok(c.unit_id, 'department', v_dep) then raise exception 'OBS_OPTION_INVALID:department'; end if;
+  if coalesce(trim(p_description), '') = '' then raise exception 'OBS_REQUIRED:action_description'; end if;
+  if p_due is null then raise exception 'OBS_REQUIRED:due_date'; end if;
+  select coalesce(m.name, a.name, m.email) into v_resp_name
+  from public.obs_members m left join public.access_list a on a.email = m.email
+  where m.unit_id = c.unit_id and m.email = v_resp and m.active;
+  if v_resp_name is null then raise exception 'OBS_RESPONSIBLE_INVALID'; end if;
   select * into v_a from public.obs_actor(c.unit_id);
-  v_old := concat_ws(' · ', c.assigned_department, c.assigned_name);
-  v_new := concat_ws(' · ', v_dep, v_name);
-  update public.obs_cards set assigned_department = v_dep, assigned_email = v_resp, assigned_name = v_name,
-    assigned_by = v_a.email, assigned_at = now(),
-    status = case when status = 'aberto' then 'em_analise' else status end, updated_at = now()
-  where id = p_card;
-  perform public.obs_log(c, 'directed', 'assigned', nullif(v_old, ''), nullif(v_new, ''), p_comment);
-  if c.status = 'aberto' then perform public.obs_log(c, 'status', 'status', 'aberto', 'em_analise', null); end if;
+  select coalesce(max(seq), 0) + 1 into v_seq from public.obs_actions where card_id = p_card;
+  insert into public.obs_actions (card_id, unit_id, seq, description, responsible_email, responsible_name, due_date, created_by, created_by_name)
+  values (p_card, c.unit_id, v_seq, trim(p_description), v_resp, v_resp_name, p_due, v_a.email, v_a.name)
+  returning id into v_id;
+  perform public.obs_log(c, 'action_added', 'action', null, v_seq || ' · ' || v_resp_name || ' · ' || p_due, trim(p_description), v_id);
+  perform public.obs_recalc_status(p_card);
+  return jsonb_build_object('id', v_id, 'seq', v_seq);
 end $$;
 
 -- Atualiza uma ação: responsável registra andamento/execução; QSMS também altera prazo, responsável ou cancela.
@@ -689,7 +621,7 @@ begin
   select * into c from public.obs_cards where id = x.card_id;
   if c.status = 'encerrado' then raise exception 'OBS_CLOSED'; end if;
   select * into v_a from public.obs_actor(c.unit_id);
-  v_qsms := public.obs_can(c.unit_id, 'qsms') or public.obs_is_assignee(c.id); -- quem recebeu o cartão gerencia as ações dele
+  v_qsms := public.obs_can(c.unit_id, 'qsms');
   v_resp := x.responsible_email = v_a.email and public.obs_can(c.unit_id, 'observer');
   if not (v_qsms or v_resp) then raise exception 'OBS_FORBIDDEN'; end if;
   v_status := coalesce(p ->> 'status', x.status);
@@ -858,36 +790,24 @@ begin
   delete from public.obs_field_configs where unit_id = p_unit and status = 'draft';
 end $$;
 
--- Departamento de cada pessoa (administrador). O perfil continua vindo do login central.
-create or replace function public.obs_member_set_department(p_unit uuid, p_email text, p_department text) returns void
-language plpgsql security definer set search_path = '' as $$
-declare v_dep text := nullif(trim(p_department), '');
-begin
-  if not public.obs_can(p_unit, 'admin') then raise exception 'OBS_FORBIDDEN'; end if;
-  if v_dep is not null and not public.obs_option_ok(p_unit, 'department', v_dep) then raise exception 'OBS_OPTION_INVALID:department'; end if;
-  update public.obs_members set department = v_dep where unit_id = p_unit and email = lower(trim(p_email));
-  if not found then raise exception 'OBS_NOT_FOUND'; end if;
-end $$;
-
 -- Pessoas da unidade (para escolher responsável, observador e campos do tipo usuário). Dados mínimos.
-create or replace function public.obs_people(p_unit uuid) returns table(email text, name text, role text, company text, department text)
+create or replace function public.obs_people(p_unit uuid) returns table(email text, name text, role text, company text)
 language sql stable security definer set search_path = '' as $$
-  select m.email, coalesce(m.name, a.name, m.email), m.role, m.company, m.department
+  select m.email, coalesce(m.name, a.name, m.email), m.role, m.company
   from public.obs_members m left join public.access_list a on a.email = m.email
   where m.unit_id = p_unit and m.active and public.obs_can(p_unit, 'observer')
   order by 2
 $$;
 
 -- ============================================================ permissões de execução
-revoke all on function public.obs_my_email(), public.obs_my_department(uuid), public.obs_is_assignee(uuid), public.obs_role(uuid), public.obs_can(uuid, text), public.obs_actor(uuid),
+revoke all on function public.obs_my_email(), public.obs_role(uuid), public.obs_can(uuid, text), public.obs_actor(uuid),
   public.obs_can_see_card(uuid), public.obs_published_config(uuid), public.obs_filter_custom(uuid, jsonb, text),
   public.obs_card_json(public.obs_cards, text), public.obs_cards_query(uuid, text), public.obs_card_get(uuid),
   public.obs_actions_query(uuid, text), public.obs_next_protocol(uuid, date), public.obs_option_ok(uuid, text, text),
   public.obs_missing_required(uuid, text, text, jsonb), public.obs_create_card(uuid, uuid, jsonb),
   public.obs_add_attachment(uuid, text, uuid, text, text, text, text, integer), public.obs_log(public.obs_cards, text, text, text, text, text, uuid),
   public.obs_recalc_status(uuid), public.obs_start_analysis(uuid, text), public.obs_classify(uuid, text, text, text, text),
-  public.obs_update_card(uuid, jsonb, text), public.obs_set_action_taken(uuid, text), public.obs_add_action(uuid, text, text, date, text),
-  public.obs_direct(uuid, text, text, text), public.obs_member_set_department(uuid, text, text),
+  public.obs_update_card(uuid, jsonb, text), public.obs_set_action_taken(uuid, text), public.obs_add_action(uuid, text, text, date),
   public.obs_update_action(uuid, jsonb), public.obs_close(uuid, text), public.obs_reopen(uuid, text), public.obs_add_comment(uuid, text),
   public.obs_option_save(uuid, uuid, text, text, text, jsonb, int, boolean, jsonb), public.obs_settings_save(uuid, text, text, jsonb),
   public.obs_config_check(uuid, jsonb), public.obs_config_save_draft(uuid, jsonb), public.obs_config_publish(uuid),
@@ -899,8 +819,7 @@ grant execute on function public.obs_my_email(), public.obs_role(uuid), public.o
   public.obs_cards_query(uuid, text), public.obs_card_get(uuid), public.obs_actions_query(uuid, text),
   public.obs_create_card(uuid, uuid, jsonb), public.obs_add_attachment(uuid, text, uuid, text, text, text, text, integer),
   public.obs_start_analysis(uuid, text), public.obs_classify(uuid, text, text, text, text), public.obs_update_card(uuid, jsonb, text),
-  public.obs_set_action_taken(uuid, text), public.obs_add_action(uuid, text, text, date, text), public.obs_update_action(uuid, jsonb),
-  public.obs_direct(uuid, text, text, text), public.obs_member_set_department(uuid, text, text), public.obs_is_assignee(uuid),
+  public.obs_set_action_taken(uuid, text), public.obs_add_action(uuid, text, text, date), public.obs_update_action(uuid, jsonb),
   public.obs_close(uuid, text), public.obs_reopen(uuid, text), public.obs_add_comment(uuid, text),
   public.obs_option_save(uuid, uuid, text, text, text, jsonb, int, boolean, jsonb), public.obs_settings_save(uuid, text, text, jsonb),
   public.obs_config_save_draft(uuid, jsonb), public.obs_config_publish(uuid), public.obs_config_discard_draft(uuid), public.obs_people(uuid)
