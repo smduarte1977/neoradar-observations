@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+.vercel
+.env
+.env.*
+*.pem
+*.key
+# exportações reais do SharePoint têm nomes de pessoas: nunca versionar
+*.csv
+*.xlsx
+*.xls
+dados/
+tests/e2e/telas/
