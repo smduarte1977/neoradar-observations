@@ -23,6 +23,7 @@ export const role = () => state.role;
 export const isQsms = () => ['qsms', 'admin'].includes(state.role);
 export const isAdmin = () => state.role === 'admin';
 export const myEmail = () => (state.user?.email || '').toLowerCase();
+export const myDepartment = () => state.me?.department || null;
 export const myName = () => state.me?.name || state.access?.name || state.user?.email || '';
 
 export function resetUnitCache() { state.options = null; state.config = null; state.people = null; state.settings = null; }

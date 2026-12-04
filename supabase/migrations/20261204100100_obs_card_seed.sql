@@ -53,6 +53,18 @@ from public.logbook_units u,
   ) as v(code, label, i18n, sort, meta)
 on conflict do nothing;
 
+-- Departamentos para direcionar cartões e ações (o administrador ajusta e marca o departamento de cada pessoa)
+insert into public.obs_options (unit_id, list_key, code, label, label_i18n, sort, meta)
+select u.id, 'department', v.code, v.label, v.i18n::jsonb, v.sort, v.meta::jsonb
+from public.logbook_units u,
+  (values
+    ('conves', 'Convés (Imediato)', '{"en":"Deck (Chief Officer)","es":"Cubierta (Primer Oficial)","no":"Dekk (Overstyrmann)"}', 1, '{}'),
+    ('maquinas', 'Máquinas (Chefe de Máquinas)', '{"en":"Engine (Chief Engineer)","es":"Máquinas (Jefe de Máquinas)","no":"Maskin (Maskinsjef)"}', 2, '{}'),
+    ('coordenacao', 'Coordenação', '{"en":"Coordination","es":"Coordinación","no":"Koordinering"}', 3, '{}'),
+    ('qsms', 'QSMS', '{"en":"HSEQ","es":"QHSE","no":"HMSK"}', 4, '{}')
+  ) as v(code, label, i18n, sort, meta)
+on conflict do nothing;
+
 -- Configuração inicial (versão 1, publicada): os 12 campos da abertura na ordem fixa + colunas do sistema.
 insert into public.obs_field_configs (unit_id, version, status, config, created_by, published_at, published_by)
 select u.id, 1, 'published', jsonb_build_object('fields', jsonb_build_array(
@@ -70,7 +82,8 @@ select u.id, 1, 'published', jsonb_build_object('fields', jsonb_build_array(
   jsonb_build_object('key','action_taken','label','Ação tomada','builtin',true,'type','textarea','category','tratativa','active',true,'show',jsonb_build_object('open',false,'treatment',true,'table',false,'filters',false,'export',true),'form_order',10,'table_order',23,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb),
   jsonb_build_object('key','risk_class','label','Classificação do risco','builtin',true,'type','select','options_list','risk_class','category','risco','active',true,'show',jsonb_build_object('open',false,'treatment',true,'table',true,'filters',true,'export',true),'form_order',11,'table_order',9,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb),
   jsonb_build_object('key','photos','label','Fotografias','builtin',true,'type','file','category','evidencias','active',true,'show',jsonb_build_object('open',true,'treatment',true,'table',true,'filters',false,'export',false),'form_order',12,'table_order',10,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb),
-  jsonb_build_object('key','responsible','label','Responsável','builtin',true,'system',true,'type','user','category','tratativa','active',true,'show',jsonb_build_object('open',false,'treatment',false,'table',true,'filters',true,'export',true),'form_order',0,'table_order',11,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb)
+  jsonb_build_object('key','responsible','label','Responsável','builtin',true,'system',true,'type','user','category','tratativa','active',true,'show',jsonb_build_object('open',false,'treatment',false,'table',true,'filters',true,'export',true),'form_order',0,'table_order',11,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb),
+  jsonb_build_object('key','department','label','Direcionado para','builtin',true,'system',true,'type','select','options_list','department','category','tratativa','active',true,'show',jsonb_build_object('open',false,'treatment',false,'table',true,'filters',true,'export',true),'form_order',0,'table_order',12,'required',jsonb_build_object('stages','[]'::jsonb),'perms','{}'::jsonb)
 )), 'migracao', now(), 'migracao'
 from public.logbook_units u
 where not exists (select 1 from public.obs_field_configs f where f.unit_id = u.id);

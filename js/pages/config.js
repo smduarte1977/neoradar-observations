@@ -5,7 +5,7 @@
 // - rascunho → prévia → publicação; renomear ou desativar preserva os dados (campos publicados não podem ser apagados).
 // Também: listas (empresas, unidades, locais, tipos, classes de risco e listas dos campos) e matriz de risco/protocolo.
 import { h, clear, t, toast, modal, confirm } from '../ui.js';
-import { rpc, state, loadConfig, loadOptions, loadSettings } from '../db.js';
+import { rpc, state, loadConfig, loadOptions, loadSettings, loadPeople } from '../db.js';
 import { fieldsOf, newField, configErrors, moveField, FIELD_TYPES, CATEGORIES, PLACES, STAGES, ROLES, LOCKED_OPEN, formFields, tableColumns } from '../obs-rules.js';
 import { fieldLabel, actionError, TYPE_LABEL, CATEGORY_LABEL, PLACE_LABEL, STAGE_LABEL, ROLE_LABEL, optionsOf, optLabel, PRODUCT } from '../obs-ui.js';
 import { renderField, photoPicker } from '../campos.js';
@@ -15,11 +15,12 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 export async function render(el, _p, query) {
   await Promise.all([loadConfig(true), loadOptions(true), loadSettings(true)]);
   const tab = query.get('aba') || 'campos';
-  const tabs = h('div', { class: 'abas' }, [['campos', t('Fields and columns')], ['listas', t('Lists')], ['risco', t('Risk matrix and protocol')]]
+  const tabs = h('div', { class: 'abas' }, [['campos', t('Fields and columns')], ['listas', t('Lists')], ['pessoas', t('People and departments')], ['risco', t('Risk matrix and protocol')]]
     .map(([k, l]) => h('a', { class: `aba ${k === tab ? 'ativa' : ''}`, href: `#/config?aba=${k}` }, l)));
   const body = h('div');
   clear(el, h('header', { class: 'pag-topo' }, h('div', {}, h('p', { class: 'label' }, `${PRODUCT()} · ${state.unit.name}`), h('h1', {}, t('Configure fields and columns')))), tabs, body);
   if (tab === 'listas') return lists(body, query);
+  if (tab === 'pessoas') return peopleTab(body);
   if (tab === 'risco') return risk(body);
   return fields(body);
 }
@@ -183,11 +184,33 @@ function fields(el) {
   paint();
 }
 
+// ================================================================ pessoas e departamentos
+// O perfil (observador, QSMS, administrador) vem do login central; aqui só o departamento de cada pessoa,
+// usado para direcionar cartões e ações (ex.: Máquinas → Chefe de Máquinas e equipe).
+async function peopleTab(el) {
+  const box = h('div');
+  const paint = async () => {
+    await loadPeople(true);
+    const deps = optionsOf('department');
+    clear(box, h('div', { class: 'tabela-wrap' }, h('table', { class: 'tabela tabela-pessoas' },
+      h('thead', {}, h('tr', {}, [t('Name'), t('Profile'), t('Department')].map((x) => h('th', {}, x)))),
+      h('tbody', {}, (state.people || []).map((p) => h('tr', {},
+        h('td', { 'data-rotulo': t('Name') }, p.name),
+        h('td', { 'data-rotulo': t('Profile') }, ROLE_LABEL()[p.role] || p.role),
+        h('td', { 'data-rotulo': t('Department') }, h('select', { 'aria-label': `${t('Department')}: ${p.name}`, onchange: async (e) => {
+          try { await rpc('obs_member_set_department', { p_unit: state.unit.id, p_email: p.email, p_department: e.target.value || null }); toast(t('Saved.')); await paint(); }
+          catch (ex) { toast(actionError(ex), 'erro'); }
+        } }, h('option', { value: '' }, t('No department')), deps.map((o) => h('option', { value: o.code, selected: o.code === p.department }, optLabel('department', o.code)))))))))));
+  };
+  el.append(h('p', { class: 'muted small' }, t('The profile comes from the central access control. The department is used to direct cards and actions; the departments are edited in the Lists tab.')), box);
+  await paint();
+}
+
 // ================================================================ listas
 function lists(el, query) {
   const cfg = state.draft?.config || state.config.config;
   const base = [['company', t('Companies')], ['location_unit', t('Units (observed location)')], ['location', t('Specific locations')],
-    ['observation_type', t('Types of observation')], ['risk_class', t('Risk classes')]];
+    ['observation_type', t('Types of observation')], ['risk_class', t('Risk classes')], ['department', t('Departments')]];
   const custom = fieldsOf(cfg).filter((f) => !f.builtin && ['select', 'multiselect'].includes(f.type)).map((f) => [f.options_list || `field:${f.key}`, `${t('Field')}: ${fieldLabel(f)}`]);
   const all = [...base, ...custom];
   const cur = query.get('lista') || 'observation_type';

@@ -1,9 +1,9 @@
 // Detalhe do cartão: dados, fotos da observação, classificação, ações (responsável, prazo, situação, evidências),
 // verificação/encerramento, reabertura e linha do tempo com autor e data. Botões conforme o perfil (o banco confere tudo).
 import { h, clear, t, fmt, toast, modal, errorMsg, todayISO } from '../ui.js';
-import { sb, q, rpc, state, role, myEmail, isQsms, signedUrl, loadSettings } from '../db.js';
+import { sb, q, rpc, state, role, myEmail, myDepartment, isQsms, signedUrl, loadSettings } from '../db.js';
 import { allowed, formFields, canReadField, canEditField, riskFromMatrix, photoPath, uuid, ACCEPTED_MIME, MAX_BYTES } from '../obs-rules.js';
-import { fieldLabel, fieldText, statusBadge, riskBadge, typeBadge, actionBadge, optLabel, optionsOf, actionError, STATUS_LABEL, ACTION_LABEL, personName } from '../obs-ui.js';
+import { assignedText, fieldLabel, fieldText, statusBadge, riskBadge, typeBadge, actionBadge, optLabel, optionsOf, actionError, STATUS_LABEL, ACTION_LABEL, personName } from '../obs-ui.js';
 import { renderField } from '../campos.js';
 import { shrinkImage } from '../outbox.js';
 import { cardPdf } from '../cartao-pdf.js';
@@ -23,7 +23,7 @@ export async function render(el, params, query) {
   const config = state.config.config;
   const r = role();
   const me = myEmail();
-  const can = allowed(card, r, me, actions);
+  const can = allowed(card, r, me, actions, myDepartment());
   const today = todayISO();
   const reload = () => render(el, params, query);
   const run = async (fn, okMsg) => { try { await fn(); if (okMsg) toast(okMsg); await reload(); } catch (e) { toast(actionError(e), 'erro'); throw e; } };
@@ -32,6 +32,7 @@ export async function render(el, params, query) {
   const bar = h('div', { class: 'barra-acoes' },
     can.analyse ? h('button', { class: 'btn', onclick: () => run(() => rpc('obs_start_analysis', { p_card: id, p_comment: null }), t('Card under analysis.')) }, t('Start analysis')) : null,
     can.classify ? h('button', { class: 'btn', onclick: () => classifyModal(card, run) }, t('Classify risk')) : null,
+    can.direct ? h('button', { class: 'btn', onclick: () => directModal(card, run) }, t('Direct')) : null,
     can.addAction ? h('button', { class: 'btn', onclick: () => actionModal(card, null, run) }, `+ ${t('Assign action')}`) : null,
     can.actionTaken ? h('button', { class: 'btn', onclick: () => textModal(t('Action taken'), t('What was done?'), card.action_taken, (v) => run(() => rpc('obs_set_action_taken', { p_card: id, p_text: v }), t('Saved.')), true) }, t('Record action taken')) : null,
     can.edit ? h('button', { class: 'btn', onclick: () => editModal(card, run) }, t('Edit')) : null,
@@ -53,6 +54,7 @@ export async function render(el, params, query) {
       shown.filter((f) => !long(f)).map((f) => info(fieldLabel(f), f.key === 'risk_class' ? riskBadge(card.risk_class) : f.key === 'observation_type' ? typeBadge(card.observation_type) : fieldText(f, card))),
       card.filled_by_email && card.filled_by_email !== card.observer_email ? info(t('Filled in by'), card.filled_by_name || card.filled_by_email) : null,
       info(t('Opened on'), fmt.dateTime(card.created_at)),
+      card.assigned_department || card.assigned_email ? info(t('Directed to'), assignedText(card), 'info-direcionado') : null,
       card.risk_classified_at ? info(t('Classified by'), `${personName(card.risk_classified_by)} · ${fmt.dateTime(card.risk_classified_at)}`) : null,
       card.risk_probability ? info(t('Probability × severity'), `${matrixLabel('probability', card.risk_probability)} × ${matrixLabel('severity', card.risk_severity)}`) : null,
       card.closed_at ? info(t('Closed by'), `${card.closed_by_name || card.closed_by} · ${fmt.dateTime(card.closed_at)}`) : null),
@@ -75,11 +77,12 @@ export async function render(el, params, query) {
       const overdue = (a.status === 'pendente' || a.status === 'em_andamento') && a.due_date < today;
       const mine = a.responsible_email === me;
       const evid = files.filter((f) => f.kind === 'evidence' && f.action_id === a.id);
-      const editable = card.status !== 'encerrado' && a.status !== 'cancelada' && (mine || isQsms());
+      const editable = card.status !== 'encerrado' && a.status !== 'cancelada' && (mine || can.manageActions);
       return h('div', { class: `acao ${overdue ? 'acao-vencida' : ''}` },
         h('div', { class: 'acao-topo' },
           h('b', {}, `#${a.seq}`), actionBadge(a.status, overdue),
           h('span', {}, `${t('Responsible')}: ${a.responsible_name || a.responsible_email}`),
+          a.department ? h('span', { class: 'selo' }, optLabel('department', a.department)) : null,
           h('span', { class: 'data' }, `${t('Deadline')}: ${fmt.date(a.due_date)}`)),
         h('p', { class: 'texto-livre' }, a.description),
         a.execution_text ? h('div', { class: 'acao-exec' }, h('span', { class: 'label' }, t('Execution')), h('p', { class: 'texto-livre' }, a.execution_text),
@@ -88,8 +91,8 @@ export async function render(el, params, query) {
         editable ? h('div', { class: 'acoes' },
           h('button', { class: 'btn btn-peq btn-primario', onclick: () => executeModal(card, a, run) }, t('Record execution')),
           uploadButton(card, 'evidence', a.id, reload, t('Attach evidence')),
-          isQsms() ? h('button', { class: 'btn btn-peq', onclick: () => actionModal(card, a, run) }, t('Change')) : null,
-          isQsms() ? h('button', { class: 'btn btn-peq', onclick: () => textModal(t('Cancel action'), t('Reason'), '', (v) => run(() => rpc('obs_update_action', { p_action: a.id, p: { status: 'cancelada', comment: v } }), t('Action cancelled.')), true) }, t('Cancel action')) : null) : null);
+          can.manageActions ? h('button', { class: 'btn btn-peq', onclick: () => actionModal(card, a, run) }, t('Change')) : null,
+          can.manageActions ? h('button', { class: 'btn btn-peq', onclick: () => textModal(t('Cancel action'), t('Reason'), '', (v) => run(() => rpc('obs_update_action', { p_action: a.id, p: { status: 'cancelada', comment: v } }), t('Action cancelled.')), true) }, t('Cancel action')) : null) : null);
     }) : h('p', { class: 'muted' }, card.status === 'encerrado' ? t('Closed without corrective actions.') : t('No actions assigned yet.')));
 
   // ------------------------------------------------ linha do tempo
@@ -132,6 +135,7 @@ function eventText(e, config) {
     case 'action_added': return `${t('Action assigned')}: ${e.new_value}`;
     case 'action_updated': return `${t('Action')} ${String(e.field || '').replace('action.', '#')}: ${A[e.old_value] || e.old_value} → ${A[e.new_value] || e.new_value}`;
     case 'action_taken': return t('Action taken recorded');
+    case 'directed': return `${t('Directed to')}: ${directedText(e.new_value) || t('nobody (direction removed)')}`;
     case 'reopened': return `${t('Reopened')}: ${S[e.new_value] || e.new_value}`;
     case 'comment': return t('Comment');
     case 'attachment:observation': return `${t('Observation photo')}: ${e.new_value}`;
@@ -139,6 +143,13 @@ function eventText(e, config) {
     case 'attachment:field': return `${t('File')}: ${e.new_value}`;
     default: return e.kind;
   }
+}
+
+function directedText(v) {
+  if (!v) return '';
+  const [dep, ...rest] = v.split(' · ');
+  const opt = optionsOf('department', { all: true }).find((o) => o.code === dep);
+  return opt ? [optLabel('department', dep), ...rest].join(' · ') : v;
 }
 
 // Miniaturas com link temporário (bucket privado). Clique abre no meio da tela.
@@ -228,18 +239,50 @@ function classifyModal(card, run) {
   m = modal(t('Classify risk'), f);
 }
 
+// Pessoas filtradas pelo departamento escolhido (sem departamento: todas)
+function peopleSelect(depSel, selected, emptyText) {
+  const sel = h('select', {});
+  const fill = () => {
+    const dep = depSel?.value || '';
+    const list = (state.people || []).filter((p) => !dep || p.department === dep || p.email === selected);
+    sel.replaceChildren(h('option', { value: '' }, emptyText), ...list.map((p) => h('option', { value: p.email, selected: p.email === selected },
+      `${p.name}${p.department ? ` · ${optLabel('department', p.department)}` : ''}`)));
+  };
+  depSel?.addEventListener('change', fill); fill();
+  return sel;
+}
+const departmentSelect = (value, emptyText) => h('select', {}, h('option', { value: '' }, emptyText),
+  optionsOf('department').map((o) => h('option', { value: o.code, selected: o.code === value }, optLabel('department', o.code))));
+
 function actionModal(card, a, run) {
   const desc = h('textarea', { rows: 3, maxlength: 4000 }); desc.value = a?.description || '';
-  const resp = h('select', {}, h('option', { value: '' }, t('Choose…')), (state.people || []).map((p) => h('option', { value: p.email, selected: p.email === a?.responsible_email }, `${p.name}${p.company ? ` · ${p.company}` : ''}`)));
+  const dep = departmentSelect(a?.department || (a ? '' : card.assigned_department || ''), t('No department'));
+  const resp = peopleSelect(dep, a?.responsible_email || (a ? '' : card.assigned_email || ''), t('Choose…'));
   const due = h('input', { type: 'date', value: a?.due_date || todayISO(7) });
   let m;
-  const f = formBox([campo(t('Action'), desc), campo(t('Responsible'), resp, null, true), campo(t('Deadline'), due, null, true)], async () => {
+  const f = formBox([campo(t('Action'), desc), campo(t('Department'), dep, t('Filters the people of the department.'), true), campo(t('Responsible'), resp, null, true), campo(t('Deadline'), due, null, true)], async () => {
     if (!desc.value.trim() || !resp.value || !due.value) throw new Error(t('Fill in the action, the responsible person and the deadline.'));
     if (a) await run(() => rpc('obs_update_action', { p_action: a.id, p: { description: desc.value, responsible_email: resp.value, due_date: due.value } }), t('Action updated.'));
-    else await run(() => rpc('obs_add_action', { p_card: card.id, p_description: desc.value, p_responsible: resp.value, p_due: due.value }), t('Action assigned.'));
+    else await run(() => rpc('obs_add_action', { p_card: card.id, p_description: desc.value, p_responsible: resp.value, p_due: due.value, p_department: dep.value || null }), t('Action assigned.'));
     m.close();
   });
   m = modal(a ? t('Change action #{n}', { n: a.seq }) : t('Assign action'), f);
+}
+
+// Direcionar o cartão ao departamento e/ou à pessoa responsável (ex.: Imediato, Chefe de Máquinas, Coordenador)
+function directModal(card, run) {
+  const dep = departmentSelect(card.assigned_department || '', t('No department'));
+  const resp = peopleSelect(dep, card.assigned_email || '', t('Whole department (no specific person)'));
+  const com = h('textarea', { rows: 3 });
+  let m;
+  const f = formBox([
+    h('p', { class: 'muted campo' }, t('Whoever receives the card sees it, assigns actions to the team and records the action taken.')),
+    campo(t('Department'), dep, null, true), campo(t('Responsible person'), resp, null, true), campo(t('Comment'), com)], async () => {
+    await run(() => rpc('obs_direct', { p_card: card.id, p_department: dep.value || null, p_responsible: resp.value || null, p_comment: com.value || null }),
+      dep.value || resp.value ? t('Card directed.') : t('Direction removed.'));
+    m.close();
+  }, t('Direct'));
+  m = modal(t('Direct card'), f);
 }
 
 function executeModal(card, a, run) {

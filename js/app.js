@@ -50,8 +50,8 @@ async function start() {
   const email = r.session.user.email.toLowerCase();
   try {
     state.access = await q(sb.from('access_list').select('email, name, active').eq('email', email).maybeSingle());
-    const members = await q(sb.from('obs_members').select('role, name, company, active, unit:logbook_units(id, code, name, active)').eq('email', email).eq('active', true));
-    state.units = members.filter((m) => m.unit?.active).map((m) => ({ ...m.unit, role: m.role, me: { name: m.name, company: m.company } }));
+    const members = await q(sb.from('obs_members').select('role, name, company, department, active, unit:logbook_units(id, code, name, active)').eq('email', email).eq('active', true));
+    state.units = members.filter((m) => m.unit?.active).map((m) => ({ ...m.unit, role: m.role, me: { name: m.name, company: m.company, department: m.department } }));
   } catch (e) { return message(t('Could not load your access'), errorMsg(e), h('a', { class: 'btn', href: HUB_LOGIN }, t('Back to the unit menu'))); }
   if (!state.access?.active || !state.units.length) return semAcesso();
   let wanted = null;

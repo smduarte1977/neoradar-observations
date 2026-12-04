@@ -50,6 +50,7 @@ export async function render(el, _params, query, ctx) {
     shown('observation_type') ? sel('type', fieldLabel({ builtin: true, key: 'observation_type' }), listOpts('observation_type')) : null,
     shown('risk_class') ? sel('risk', fieldLabel({ builtin: true, key: 'risk_class' }), [['pendente', optLabel('risk_class', 'pendente')], ...listOpts('risk_class'), ['nao_se_aplica', optLabel('risk_class', 'nao_se_aplica')]]) : null,
     shown('responsible') ? sel('responsible', t('Responsible'), respOpts) : null,
+    shown('department') ? sel('department', fieldLabel({ builtin: true, key: 'department' }), listOpts('department')) : null,
     shown('status') ? sel('status', t('Status'), Object.entries(STATUS_LABEL())) : null,
     customFilters.map((x) => h('label', { class: 'filtro' }, h('span', {}, fieldLabel(x)),
       h('select', { onchange: (e) => go({ ...f, custom: { ...f.custom, [x.key]: e.target.value || undefined } }) },
@@ -76,6 +77,7 @@ export async function render(el, _params, query, ctx) {
       const acols = [
         { label: t('Protocol'), value: (a) => a.protocol }, { label: '#', value: (a) => a.seq },
         { label: t('Action'), value: (a) => a.description }, { label: t('Responsible'), value: (a) => a.responsible_name || a.responsible_email },
+        { label: t('Department'), value: (a) => (a.department ? optLabel('department', a.department) : '') },
         { label: t('Deadline'), value: (a) => fmt.date(a.due_date) },
         { label: t('Situation'), value: (a) => ((a.status === 'pendente' || a.status === 'em_andamento') && a.due_date < today ? `${ACTION_LABEL()[a.status]} (${t('Overdue')})` : ACTION_LABEL()[a.status]) },
         { label: t('Execution'), value: (a) => a.execution_text || '' }, { label: t('Executed by'), value: (a) => a.executed_by_name || '' },

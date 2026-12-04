@@ -197,4 +197,80 @@ do $$ declare n int; begin
 end $$;
 
 reset role;
+
+-- 10. Direcionamento a departamento e pessoa responsável (ex.: Chefe de Máquinas)
+insert into public.access_list (email, name) values ('chefe@t.com', 'Chico Chefe de Máquinas'), ('mec@t.com', 'Mário Mecânico');
+insert into public.obs_members (email, unit_id, role, name) values
+  ('chefe@t.com', 'da6148ce-4a6c-4785-874f-7bff19090f8e', 'observer', 'Chico Chefe de Máquinas'),
+  ('mec@t.com', 'da6148ce-4a6c-4785-874f-7bff19090f8e', 'observer', 'Mário Mecânico');
+set role authenticated;
+select public.t_as('qsms@t.com');
+do $$ declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; begin
+  begin perform public.obs_member_set_department(u, 'chefe@t.com', 'maquinas'); assert false, 'QSMS não define departamento';
+  exception when raise_exception then assert sqlerrm = 'OBS_FORBIDDEN'; end;
+end $$;
+select public.t_as('adm@t.com');
+do $$ declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; begin
+  perform public.obs_member_set_department(u, 'chefe@t.com', 'maquinas');
+  perform public.obs_member_set_department(u, 'mec@t.com', 'maquinas');
+  begin perform public.obs_member_set_department(u, 'mec@t.com', 'inexistente'); assert false;
+  exception when raise_exception then assert sqlerrm = 'OBS_OPTION_INVALID:department'; end;
+end $$;
+select public.t_as('obs@t.com');
+do $$ declare r jsonb; begin
+  r := public.obs_create_card('da6148ce-4a6c-4785-874f-7bff19090f8e', gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan',
+    'location_unit', 'bordo', 'location', 'praca_maquinas', 'observation_type', 'condicao_insegura', 'description', 'Vazamento de óleo no gerador 2', 'custom', jsonb_build_object('turno', 'dia')));
+  insert into public.t_ctx values ('card4', r ->> 'id');
+end $$;
+select public.t_as('mec@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); begin
+  begin perform public.obs_card_get(c4); assert false, 'mecânico viu antes do direcionamento';
+  exception when raise_exception then assert sqlerrm = 'OBS_NOT_FOUND'; end;
+end $$;
+-- QSMS direciona só ao departamento de máquinas: toda a equipe vê e quem é do departamento distribui as ações
+select public.t_as('qsms@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); c jsonb; begin
+  perform public.obs_direct(c4, 'maquinas', null, 'Verificar e corrigir');
+  c := public.obs_card_get(c4);
+  assert c ->> 'assigned_department' = 'maquinas' and c ->> 'status' = 'em_analise', c::text;
+  begin perform public.obs_direct(c4, 'nao_existe', null, null); assert false;
+  exception when raise_exception then assert sqlerrm = 'OBS_OPTION_INVALID:department'; end;
+end $$;
+select public.t_as('mec@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); n int; begin
+  perform public.obs_card_get(c4);
+  select count(*) into n from public.obs_cards_query('da6148ce-4a6c-4785-874f-7bff19090f8e', 'mine') x where x ->> 'id' = c4::text;
+  assert n = 1, 'cartão direcionado ao departamento aparece em Meus cartões';
+  assert public.obs_is_assignee(c4);
+end $$;
+select public.t_as('outro@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); begin
+  begin perform public.obs_card_get(c4); assert false, 'outro departamento viu';
+  exception when raise_exception then assert sqlerrm = 'OBS_NOT_FOUND'; end;
+end $$;
+-- QSMS direciona à pessoa (Chefe de Máquinas): ele distribui a ação; o mecânico vê, mas não distribui
+select public.t_as('qsms@t.com');
+select public.obs_direct((select v from public.t_ctx where k = 'card4')::uuid, null, 'chefe@t.com', null);
+select public.t_as('mec@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); begin
+  assert not public.obs_is_assignee(c4);
+  begin perform public.obs_add_action(c4, 'Trocar junta', 'mec@t.com', current_date + 3); assert false, 'mecânico distribuiu ação';
+  exception when raise_exception then assert sqlerrm = 'OBS_FORBIDDEN'; end;
+end $$;
+select public.t_as('chefe@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); a jsonb; d text; begin
+  assert public.obs_is_assignee(c4);
+  assert (public.obs_card_get(c4) ->> 'assigned_department') = 'maquinas', 'departamento vem da pessoa';
+  a := public.obs_add_action(c4, 'Trocar junta do gerador 2', 'mec@t.com', current_date + 3);
+  select department into d from public.obs_actions where id = (a ->> 'id')::uuid;
+  assert d = 'maquinas', 'ação herda o departamento do responsável';
+  perform public.obs_set_action_taken(c4, 'Gerador isolado e área limpa');
+end $$;
+select public.t_as('mec@t.com');
+do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); a uuid; begin
+  select id into a from public.obs_actions where card_id = c4;
+  perform public.obs_update_action(a, jsonb_build_object('status', 'concluida', 'execution_text', 'Junta trocada'));
+  assert (public.obs_card_get(c4) ->> 'status') = 'aguardando_verificacao';
+end $$;
+reset role;
 select 'OK: fluxo completo' as resultado;

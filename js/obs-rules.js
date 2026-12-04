@@ -161,7 +161,7 @@ export const ACCEPTED_MIME = /^(image\/(jpeg|png|webp|heic|heif)|application\/pd
 export const MAX_BYTES = 15 * 1024 * 1024;
 
 // ---------------------------------------------------------------- consulta
-// f = { q, from, to, company, location, type, risk, responsible, status, custom: {key: value} }
+// f = { q, from, to, company, location, type, risk, responsible, department, status, custom: {key: value} }
 export function applyFilters(cards, f = {}) {
   const q = String(f.q || '').trim().toLowerCase();
   return cards.filter((c) => {
@@ -174,6 +174,7 @@ export function applyFilters(cards, f = {}) {
     if (f.risk && c.risk_class !== f.risk) return false;
     if (f.status && c.status !== f.status) return false;
     if (f.responsible && !(c.responsibles || []).includes(f.responsible)) return false;
+    if (f.department && !(c.departments || []).includes(f.department)) return false;
     for (const [k, v] of Object.entries(f.custom || {})) {
       if (v === '' || v === null || v === undefined) continue;
       const cv = c.custom?.[k];
@@ -221,8 +222,13 @@ export function riskFromMatrix(matrix, p, s) {
 }
 
 // O que o perfil pode fazer com o cartão (a decisão final é do banco; aqui só mostra/esconde botões)
-export function allowed(card, role, me, actions = []) {
+// Quem recebeu o cartão direcionado: a pessoa, ou (sem pessoa) quem é do departamento
+export function isAssignee(card, me, myDept) {
+  return card.assigned_email ? card.assigned_email === me : !!(card.assigned_department && myDept && card.assigned_department === myDept);
+}
+export function allowed(card, role, me, actions = [], myDept = null) {
   const qsms = role === 'qsms' || role === 'admin';
+  const assignee = isAssignee(card, me, myDept);
   const owner = card.filled_by_email === me || card.observer_email === me;
   const closed = card.status === 'encerrado';
   const myActions = actions.filter((a) => a.responsible_email === me);
@@ -231,8 +237,10 @@ export function allowed(card, role, me, actions = []) {
     edit: !closed && (qsms || (owner && card.status === 'aberto')),
     analyse: qsms && card.status === 'aberto',
     classify: qsms && !closed,
-    addAction: qsms && !closed,
-    actionTaken: !closed && (qsms || myActions.length > 0),
+    addAction: (qsms || assignee) && !closed,
+    manageActions: (qsms || assignee) && !closed,
+    direct: qsms && !closed,
+    actionTaken: !closed && (qsms || assignee || myActions.length > 0),
     addPhoto: !closed && (qsms || owner),
     close: qsms && !closed && openActions === 0,
     reopen: qsms && closed,

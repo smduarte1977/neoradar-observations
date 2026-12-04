@@ -111,6 +111,7 @@ test('busca por protocolo ou descrição e filtros', () => {
   assert.deepEqual(applyFilters(CARDS, { status: 'encerrado' }).map((c) => c.id), ['2']);
   assert.deepEqual(applyFilters(CARDS, { location: 'oficina' }).map((c) => c.id), ['3']);
   assert.deepEqual(applyFilters(CARDS, { custom: { turno: 'noite' } }).map((c) => c.id), ['2']);
+  assert.deepEqual(applyFilters(CARDS.map((c) => (c.id === '3' ? { ...c, departments: ['maquinas'] } : c)), { department: 'maquinas' }).map((c) => c.id), ['3']);
 });
 
 test('indicadores contam cartões e ações separadamente; vencidas', () => {
@@ -141,4 +142,11 @@ test('matriz de risco e botões por perfil', () => {
   assert.ok(!allowed({ ...card, status: 'em_tratativa' }, 'qsms', 'q@x', acts).close, 'não encerra com ação aberta');
   assert.ok(allowed({ ...card, status: 'em_tratativa' }, 'observer', 'r@x', acts).actionTaken, 'responsável registra ação tomada');
   assert.ok(allowed({ ...card, status: 'encerrado' }, 'qsms', 'q@x').reopen);
+  // direcionado ao departamento: quem é do departamento distribui ações; com pessoa definida, só ela
+  const dir = { ...card, status: 'em_analise', assigned_department: 'maquinas' };
+  assert.ok(allowed(dir, 'observer', 'm@x', [], 'maquinas').addAction);
+  assert.ok(!allowed(dir, 'observer', 'm@x', [], 'conves').addAction);
+  assert.ok(!allowed({ ...dir, assigned_email: 'chefe@x' }, 'observer', 'm@x', [], 'maquinas').addAction);
+  assert.ok(allowed({ ...dir, assigned_email: 'chefe@x' }, 'observer', 'chefe@x', [], null).addAction);
+  assert.ok(allowed(dir, 'qsms', 'q@x').direct && !allowed(dir, 'observer', 'o@x').direct);
 });

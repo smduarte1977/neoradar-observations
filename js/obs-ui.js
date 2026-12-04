@@ -53,6 +53,7 @@ const BUILTIN = () => ({
   company: t('Company'), location: t('Observed location'), observation_type: t('Type of observation'), description: t('Description of the observation'),
   risk_text: t('Observed risk'), immediate_action: t('Immediate action'), suggestion: t('Suggestion to avoid or mitigate the risk'),
   action_taken: t('Action taken'), risk_class: t('Risk classification'), photos: t('Photos'), responsible: t('Responsible'),
+  department: t('Directed to'),
 });
 export function fieldLabel(f) {
   if (!f) return '';
@@ -60,7 +61,7 @@ export function fieldLabel(f) {
   if (f.builtin) {
     const b = BUILTIN()[f.key];
     // nome do campo interno renomeado pelo administrador: mostra o novo nome
-    const DEFAULT_PT = { protocol: 'Protocolo', status: 'Status', observed_on: 'Data da observação', observer_name: 'Nome da pessoa que observou', company: 'Empresa', location: 'Local observado', observation_type: 'Tipo de observação', description: 'Descrição da observação', risk_text: 'Risco observado', immediate_action: 'Ação imediata', suggestion: 'Sugestão para evitar ou mitigar o risco', action_taken: 'Ação tomada', risk_class: 'Classificação do risco', photos: 'Fotografias', responsible: 'Responsável' };
+    const DEFAULT_PT = { protocol: 'Protocolo', status: 'Status', observed_on: 'Data da observação', observer_name: 'Nome da pessoa que observou', company: 'Empresa', location: 'Local observado', observation_type: 'Tipo de observação', description: 'Descrição da observação', risk_text: 'Risco observado', immediate_action: 'Ação imediata', suggestion: 'Sugestão para evitar ou mitigar o risco', action_taken: 'Ação tomada', risk_class: 'Classificação do risco', photos: 'Fotografias', responsible: 'Responsável', department: 'Direcionado para' };
     if (f.label && DEFAULT_PT[f.key] && f.label !== DEFAULT_PT[f.key]) return f.label;
     return b || f.label;
   }
@@ -81,6 +82,7 @@ export function fieldText(f, card) {
   if (k === 'immediate_action') return card.no_immediate_action ? t('No immediate action was taken') : (card.immediate_action || '');
   if (k === 'photos') return card.photos ? String(card.photos) : '';
   if (k === 'responsible') return (card.responsibles || []).map(personName).join(', ');
+  if (k === 'department') return assignedText(card);
   if (f.builtin) return card[k] ?? '';
   const v = card.custom?.[k];
   if (v === undefined || v === null || v === '') return '';
@@ -92,6 +94,8 @@ export function fieldText(f, card) {
   if (f.type === 'file') return Array.isArray(v) ? `${v.length}` : String(v);
   return String(v);
 }
+// "Máquinas (Chefe de Máquinas) · Chico" — departamento e pessoa para quem o cartão foi direcionado
+export const assignedText = (card) => [card.assigned_department ? optLabel('department', card.assigned_department) : '', card.assigned_name || ''].filter(Boolean).join(' · ');
 export const personName = (email) => (state.people || []).find((p) => p.email === email)?.name || email || '';
 
 export function parseHash() {
@@ -101,7 +105,7 @@ export function parseHash() {
   return { route, params, query: new URLSearchParams(query) };
 }
 
-export const FILTER_KEYS = { q: 'q', from: 'de', to: 'ate', company: 'empresa', location: 'local', type: 'tipo', risk: 'risco', responsible: 'resp', status: 'status' };
+export const FILTER_KEYS = { q: 'q', from: 'de', to: 'ate', company: 'empresa', location: 'local', type: 'tipo', risk: 'risco', responsible: 'resp', department: 'depto', status: 'status' };
 export function readFilters(query) {
   const f = { custom: {} };
   for (const [k, p] of Object.entries(FILTER_KEYS)) { const v = query.get(p); if (v) f[k] = v; }

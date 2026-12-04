@@ -4,7 +4,7 @@ import { t, fmt, printFrame, generatedBy } from './ui.js';
 import { state, signedUrl } from './db.js';
 import { lang } from './i18n.js';
 import { formFields, canReadField } from './obs-rules.js';
-import { fieldLabel, fieldText, STATUS_LABEL, ACTION_LABEL, optLabel, PRODUCT } from './obs-ui.js';
+import { assignedText, fieldLabel, fieldText, STATUS_LABEL, ACTION_LABEL, optLabel, PRODUCT } from './obs-ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const nl = (s) => esc(s).replace(/\n/g, '<br>');
@@ -42,6 +42,7 @@ figcaption { font-size: 8pt; color: #46536a; } .arq { border: 1px dashed #c8d0dc
 <table>${fields.map((f) => row(fieldLabel(f), fieldText(f, card))).join('')}
 ${card.filled_by_email && card.filled_by_email !== card.observer_email ? row(t('Filled in by'), card.filled_by_name || card.filled_by_email) : ''}
 ${row(t('Opened on'), fmt.dateTime(card.created_at))}
+${card.assigned_department || card.assigned_email ? row(t('Directed to'), assignedText(card)) : ''}
 ${card.closed_at ? row(t('Closed by'), `${card.closed_by_name || card.closed_by} · ${fmt.dateTime(card.closed_at)}`) : ''}</table>
 <h2>${esc(t('Observation photos'))}</h2>${imgs(files.filter((f) => f.kind === 'observation'))}
 <h2>${esc(t('Actions'))}</h2>${acts || `<p class="vazio">${esc(t('No actions assigned yet.'))}</p>`}

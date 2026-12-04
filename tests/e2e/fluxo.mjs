@@ -174,7 +174,7 @@ try {
     await q.page.waitForSelector('.selo-risco-alert');
     await q.page.click('.barra-acoes button:has-text("Atribuir ação")');
     await q.page.fill('.modal textarea', 'Fixar o corrimão com parafusos novos');
-    await q.page.selectOption('.modal select', 'obs@t.com');
+    await q.page.selectOption('.modal .campo:has(label:text-is("Responsável")) select', 'obs@t.com');
     await q.page.click('.modal button:has-text("Salvar")');
     await q.page.waitForSelector('.selo-obs-em_tratativa');
     assert.equal(await q.page.locator('button:has-text("Verificar e encerrar")').count(), 0, 'não encerra com ação aberta');
@@ -295,6 +295,33 @@ try {
       return r.json();
     }, c.id);
     assert.equal(got.custom?.turno, undefined, 'valor protegido também na API');
+  });
+  await step('Direcionamento: administrador define o departamento; QSMS direciona ao Chefe de Máquinas, que distribui a ação', async () => {
+    await go(adm.page, '#/config?aba=pessoas');
+    await adm.page.selectOption('select[aria-label="Departamento: Chico Chefe de Máquinas"]', 'maquinas');
+    await adm.page.waitForSelector('text=Salvo.');
+    const c = (await sql("select id from obs_cards where description like 'Cabo%'"))[0];
+    await go(q.page, `#/cartao/${c.id}?de=unidade`);
+    await q.page.click('.barra-acoes button:has-text("Direcionar")');
+    await q.page.selectOption('.modal .campo:has(label:text-is("Departamento")) select', 'maquinas');
+    await q.page.selectOption('.modal .campo:has(label:text-is("Pessoa responsável")) select', 'chefe@t.com');
+    await q.page.click('.modal button[type=submit]');
+    await q.page.waitForSelector('.info-direcionado:has-text("Chico Chefe de Máquinas")');
+    await q.page.waitForSelector('.linha-tempo li:has-text("Direcionado para")');
+    const chefe = await open(browser, 'chefe@t.com', { mobile: true });
+    await go(chefe.page, '#/meus');
+    assert.equal(await chefe.page.locator('table.tabela tbody tr').count(), 1, 'chefe vê o cartão direcionado');
+    await go(chefe.page, `#/cartao/${c.id}?de=meus`);
+    await chefe.page.click('.barra-acoes button:has-text("Atribuir ação")');
+    await chefe.page.fill('.modal textarea', 'Prender o cabo na calha e testar o isolamento');
+    assert.equal(await chefe.page.inputValue('.modal .campo:has(label:text-is("Departamento")) select'), 'maquinas', 'departamento do direcionamento já vem marcado');
+    await chefe.page.selectOption('.modal .campo:has(label:text-is("Responsável")) select', 'chefe@t.com');
+    await chefe.page.click('.modal button[type=submit]');
+    await chefe.page.waitForSelector('.acao .selo:has-text("Máquinas")');
+    await chefe.page.screenshot({ path: `${SHOTS}/12-celular-chefe-direcionado.png`, fullPage: true });
+    await go(q.page, '#/unidade?depto=maquinas');
+    assert.equal(await q.page.locator('table.tabela tbody tr').count(), 1, 'filtro por departamento');
+    await chefe.page.close();
   });
   await step('Inglês e tema claro: telas traduzidas', async () => {
     const en = await open(browser, 'qsms@t.com', { lang: 'en' });
