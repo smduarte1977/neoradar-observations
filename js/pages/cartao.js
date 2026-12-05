@@ -5,6 +5,7 @@ import { sb, q, rpc, state, role, myEmail, myDepartment, isQsms, signedUrl, load
 import { allowed, formFields, canReadField, canEditField, riskFromMatrix, photoPath, uuid, ACCEPTED_MIME, MAX_BYTES } from '../obs-rules.js';
 import { assignedText, fieldLabel, fieldText, statusBadge, riskBadge, typeBadge, actionBadge, optLabel, optionsOf, actionError, STATUS_LABEL, ACTION_LABEL, personName } from '../obs-ui.js';
 import { renderField } from '../campos.js';
+import { riskMatrixGuide, matrixLabel, axisLabel, levelLabel } from '../matriz.js';
 import { shrinkImage } from '../outbox.js';
 import { cardPdf } from '../cartao-pdf.js';
 
@@ -55,9 +56,10 @@ export async function render(el, params, query) {
       card.filled_by_email && card.filled_by_email !== card.observer_email ? info(t('Filled in by'), card.filled_by_name || card.filled_by_email) : null,
       info(t('Opened on'), fmt.dateTime(card.created_at)),
       card.assigned_department || card.assigned_email ? info(t('Directed to'), assignedText(card), 'info-direcionado') : null,
-      card.risk_classified_at ? info(t('Classified by'), `${personName(card.risk_classified_by)} · ${fmt.dateTime(card.risk_classified_at)}`) : null,
-      card.risk_probability ? info(t('Probability × severity'), `${matrixLabel('probability', card.risk_probability)} × ${matrixLabel('severity', card.risk_severity)}`) : null,
+      card.risk_classified_at ? info(t('Card evaluator'), `${personName(card.risk_classified_by)} · ${fmt.dateTime(card.risk_classified_at)}`) : null,
+      card.risk_probability ? info(`${axisLabel('probability')} × ${axisLabel('severity')}`, `${matrixLabel('probability', card.risk_probability)} × ${matrixLabel('severity', card.risk_severity)}`) : null,
       card.closed_at ? info(t('Closed by'), `${card.closed_by_name || card.closed_by} · ${fmt.dateTime(card.closed_at)}`) : null),
+    card.risk_probability && card.risk_severity ? riskMatrixGuide({ open: false, example: false, highlight: { p: card.risk_probability, s: card.risk_severity } }) : null,
     shown.filter(long).map((f) => h('div', { class: 'bloco-texto' }, h('h3', { class: 'sub-h' }, fieldLabel(f)),
       h('p', { class: 'texto-livre' }, fieldText(f, card) || '—'),
       f.key === 'action_taken' && card.action_taken_at ? h('small', { class: 'muted' }, `${card.action_taken_by_name || card.action_taken_by} · ${fmt.dateTime(card.action_taken_at)}`) : null)));
@@ -119,10 +121,6 @@ function fluxo(status) {
   return h('ol', { class: 'fluxo' }, order.map((s, n) => h('li', { class: n < i ? 'feito' : n === i ? 'atual' : '' }, S[s])));
 }
 
-function matrixLabel(axis, code) {
-  const m = state.settings?.risk_matrix || {};
-  return (m[axis] || []).find((x) => x.code === code)?.label || code || '';
-}
 
 function eventText(e, config) {
   const S = STATUS_LABEL(); const A = ACTION_LABEL();
@@ -223,20 +221,24 @@ function classifyModal(card, run) {
   const matrix = s.risk_mode === 'matrix' ? (s.risk_matrix || {}) : null;
   const codes = ['pendente', ...optionsOf('risk_class').map((o) => o.code), 'nao_se_aplica'];
   const cls = h('select', {}, codes.map((c) => h('option', { value: c, selected: c === card.risk_class }, optLabel('risk_class', c))));
-  const p = matrix ? h('select', {}, h('option', { value: '' }, '—'), (matrix.probability || []).map((x) => h('option', { value: x.code, selected: x.code === card.risk_probability }, x.label))) : null;
-  const sv = matrix ? h('select', {}, h('option', { value: '' }, '—'), (matrix.severity || []).map((x) => h('option', { value: x.code, selected: x.code === card.risk_severity }, x.label))) : null;
-  const sync = () => { const c = riskFromMatrix(matrix, p.value, sv.value); if (c) cls.value = c; };
+  const lvOpt = (x, cur) => h('option', { value: x.code, selected: x.code === cur }, `${levelLabel(x)}${x.score != null ? ` (${x.score})` : ''}`);
+  const p = matrix ? h('select', { id: 'cls_freq' }, h('option', { value: '' }, '—'), (matrix.probability || []).map((x) => lvOpt(x, card.risk_probability))) : null;
+  const sv = matrix ? h('select', { id: 'cls_sev' }, h('option', { value: '' }, '—'), (matrix.severity || []).map((x) => lvOpt(x, card.risk_severity))) : null;
+  const guide = matrix ? riskMatrixGuide({ open: true, example: false, highlight: { p: card.risk_probability, s: card.risk_severity },
+    onPick: (pc, sc) => { p.value = pc; sv.value = sc; sync(); } }) : null;
+  const sync = () => { const c = riskFromMatrix(matrix, p.value, sv.value); if (c) cls.value = c; guide?.mark(p.value, sv.value); };
   p?.addEventListener('change', sync); sv?.addEventListener('change', sync);
   const com = h('textarea', { rows: 3 });
   let m;
   const f = formBox([
-    matrix ? campo(t('Probability'), p, null, true) : null, matrix ? campo(t('Severity'), sv, null, true) : null,
+    guide ? h('p', { class: 'muted' }, t('Choose the frequency and the severity, or click a cell of the matrix.')) : null, guide,
+    matrix ? campo(axisLabel('probability'), p, null, true) : null, matrix ? campo(axisLabel('severity'), sv, null, true) : null,
     campo(t('Risk classification'), cls, matrix ? t('Calculated by the matrix; it can be adjusted.') : t('“Pending evaluation” and “Not applicable” are accepted when appropriate.')),
     campo(t('Comment'), com)], async () => {
     await run(() => rpc('obs_classify', { p_card: card.id, p_class: cls.value, p_probability: p?.value || null, p_severity: sv?.value || null, p_comment: com.value || null }), t('Classification saved.'));
     m.close();
   });
-  m = modal(t('Classify risk'), f);
+  m = modal(t('Classify risk'), f, matrix ? { width: '760px' } : undefined);
 }
 
 // Pessoas filtradas pelo departamento escolhido (sem departamento: todas)

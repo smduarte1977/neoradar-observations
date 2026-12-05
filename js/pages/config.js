@@ -6,6 +6,7 @@
 // Também: listas (empresas, unidades, locais, tipos, classes de risco e listas dos campos) e matriz de risco/protocolo.
 import { h, clear, t, toast, modal, confirm } from '../ui.js';
 import { rpc, state, loadConfig, loadOptions, loadSettings, loadPeople } from '../db.js';
+import { axisLabel } from '../matriz.js';
 import { fieldsOf, newField, configErrors, moveField, FIELD_TYPES, CATEGORIES, PLACES, STAGES, ROLES, LOCKED_OPEN, formFields, tableColumns } from '../obs-rules.js';
 import { fieldLabel, actionError, TYPE_LABEL, CATEGORY_LABEL, PLACE_LABEL, STAGE_LABEL, ROLE_LABEL, optionsOf, optLabel, PRODUCT } from '../obs-ui.js';
 import { renderField, photoPicker } from '../campos.js';
@@ -280,17 +281,22 @@ function risk(el) {
   m.severity = m.severity || [{ code: 's1', label: t('Minor') }, { code: 's2', label: t('Moderate') }, { code: 's3', label: t('Severe') }];
   m.cells = m.cells || {};
   const prefix = h('input', { type: 'text', value: s.protocol_prefix || 'OBS', maxlength: 8, pattern: '[A-Z0-9]{2,8}' });
-  const mode = h('select', {}, [['categories', t('Categories (choose the class directly)')], ['matrix', t('Matrix (probability × severity)')]].map(([v, l]) => h('option', { value: v, selected: s.risk_mode === v }, l)));
+  const mode = h('select', {}, [['categories', t('Categories (choose the class directly)')], ['matrix', t('Matrix (frequency × severity)')]].map(([v, l]) => h('option', { value: v, selected: s.risk_mode === v }, l)));
   const grid = h('div');
   const axisEditor = (axis, title) => h('div', { class: 'campo meia' }, h('label', {}, title),
     h('textarea', { rows: 4, oninput: (e) => {
-      m[axis] = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((label, i) => ({ code: `${axis[0]}${i + 1}`, label }));
+      // mantém tradução e nota do nível que não mudou de nome
+      const prev = m[axis] || [];
+      m[axis] = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean).map((label, i) => {
+        const old = prev.find((x) => x.label === label);
+        return old ? { ...old, code: `${axis[0]}${i + 1}`, score: i + 1 } : { code: `${axis[0]}${i + 1}`, label, score: i + 1 };
+      });
       paint();
     } }, m[axis].map((x) => x.label).join('\n')), h('small', {}, t('One level per line, from lowest to highest.')));
   const classes = optionsOf('risk_class');
   function paint() {
     clear(grid, h('div', { class: 'tabela-wrap' }, h('table', { class: 'tabela matriz' },
-      h('thead', {}, h('tr', {}, h('th', {}, `${t('Probability')} \\ ${t('Severity')}`), m.severity.map((sv) => h('th', {}, sv.label)))),
+      h('thead', {}, h('tr', {}, h('th', {}, `${axisLabel('probability', m)} \\ ${axisLabel('severity', m)}`), m.severity.map((sv) => h('th', {}, sv.label)))),
       h('tbody', {}, m.probability.map((p) => h('tr', {}, h('th', {}, p.label), m.severity.map((sv) => h('td', {},
         h('select', { onchange: (e) => { m.cells[`${p.code}|${sv.code}`] = e.target.value || undefined; } }, h('option', { value: '' }, '—'),
           classes.map((c) => h('option', { value: c.code, selected: m.cells[`${p.code}|${sv.code}`] === c.code }, optLabel('risk_class', c.code))))))))))));
@@ -299,7 +305,7 @@ function risk(el) {
   el.append(h('section', { class: 'cartao' }, h('div', { class: 'form' }, h('div', { class: 'form-grade' },
     h('div', { class: 'campo meia' }, h('label', {}, t('Protocol prefix')), prefix, h('small', {}, t('Example: {p}-2026-0001', { p: prefix.value || 'OBS' }))),
     h('div', { class: 'campo meia' }, h('label', {}, t('How the QSMS classifies the risk')), mode),
-    axisEditor('probability', t('Probability levels')), axisEditor('severity', t('Severity levels'))),
+    axisEditor('probability', t('Frequency levels')), axisEditor('severity', t('Severity levels'))),
     h('h3', { class: 'sub-h' }, t('Matrix result (risk class)')), grid,
     h('p', { class: 'muted small' }, t('The risk classes come from the Lists tab. “Pending evaluation” and “Not applicable” are always available.')),
     h('div', { class: 'acoes' }, h('button', { class: 'btn btn-primario', type: 'button', onclick: async () => {

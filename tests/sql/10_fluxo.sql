@@ -24,13 +24,13 @@ select public.t_as('obs@t.com');
 do $$
 declare r jsonb; r2 jsonb; u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; cid uuid := '11111111-1111-4111-8111-111111111111'; n int;
 begin
-  r := public.obs_create_card(u, cid, jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo',
+  r := public.obs_create_card(u, cid, jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo',
     'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'Corrimão solto na escada do convés',
     'risk_text', 'Queda de altura', 'no_immediate_action', true, 'suggestion', 'Fixar corrimão'));
   assert r ->> 'protocol' = 'OBS-' || extract(year from current_date) || '-0001', 'protocolo ' || r::text;
   assert (r ->> 'existing')::boolean = false;
   -- nova tentativa do mesmo envio (falha de conexão) devolve o mesmo cartão
-  r2 := public.obs_create_card(u, cid, jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo',
+  r2 := public.obs_create_card(u, cid, jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo',
     'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'Corrimão solto na escada do convés'));
   assert r2 ->> 'id' = r ->> 'id' and (r2 ->> 'existing')::boolean, 'idempotente';
   select count(*) into n from public.obs_cards; -- sem leitura direta: 0 linhas visíveis
@@ -47,11 +47,10 @@ begin
   begin perform public.obs_cards_query(u, 'unit'); assert false, 'observador não vê a unidade';
   exception when raise_exception then assert sqlerrm = 'OBS_FORBIDDEN'; end;
   -- campos 1 a 6 obrigatórios
-  begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura'));
+  begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura'));
     assert false, 'descrição obrigatória';
   exception when raise_exception then assert sqlerrm = 'OBS_REQUIRED:description'; end;
 end $$;
-
 -- 2. Outro observador não vê o cartão; registro em nome de outra pessoa guarda quem preencheu
 select public.t_as('outro@t.com');
 do $$
@@ -62,7 +61,7 @@ begin
   begin perform public.obs_card_get((select v from public.t_ctx where k = 'card1')::uuid); assert false;
   exception when raise_exception then assert sqlerrm = 'OBS_NOT_FOUND'; end;
   select count(*) into n from public.obs_attachments; assert n = 0, 'anexo alheio visível';
-  r := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo',
+  r := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo',
     'location', 'cozinha', 'observation_type', 'boa_pratica', 'description', 'Uso correto de luvas na cozinha', 'observer_name', 'João Cozinheiro'));
   c := public.obs_card_get((r ->> 'id')::uuid);
   assert c ->> 'observer_name' = 'João Cozinheiro' and c ->> 'filled_by_email' = 'outro@t.com', 'observador x quem preencheu';
@@ -137,18 +136,18 @@ begin
     'perms', jsonb_build_object('read', '["qsms","admin"]'::jsonb, 'edit', '[]'::jsonb),
     'show', jsonb_build_object('open', true, 'treatment', true, 'table', true, 'filters', true, 'export', true), 'form_order', 13, 'table_order', 3)));
   v := public.obs_config_save_draft(u, cfg);
-  assert v = 2;
+  assert v = 3;
   -- remover um campo publicado é recusado
   begin perform public.obs_config_save_draft(u, jsonb_build_object('fields', '[]'::jsonb)); assert false;
   exception when raise_exception then assert sqlerrm like 'OBS_CONFIG_FIELD_REMOVED%'; end;
   perform public.obs_option_save(u, null, 'field:turno', 'dia', 'Dia', '{}', 1, true, '{}');
   perform public.obs_option_save(u, null, 'field:turno', 'noite', 'Noite', '{}', 2, true, '{}');
-  assert public.obs_config_publish(u) = 2;
+  assert public.obs_config_publish(u) = 3;
   -- obrigatório na abertura agora
-  begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'x'));
+  begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'x'));
     assert false, 'campo turno obrigatório';
   exception when raise_exception then assert sqlerrm = 'OBS_REQUIRED:turno'; end;
-  c3 := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'terra', 'location', 'escritorio', 'observation_type', 'oportunidade_melhoria', 'description', 'Cabo solto sob a mesa', 'custom', '{"turno":"dia"}'::jsonb));
+  c3 := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'terra', 'location', 'escritorio', 'observation_type', 'oportunidade_melhoria', 'description', 'Cabo solto sob a mesa', 'custom', '{"turno":"dia"}'::jsonb));
   insert into public.t_ctx values ('card3', c3 ->> 'id');
   assert public.obs_card_get((c3 ->> 'id')::uuid) -> 'custom' ->> 'turno' = 'dia';
 end $$;
@@ -158,7 +157,7 @@ select public.t_as('obs@t.com');
 do $$
 declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; r jsonb; c jsonb;
 begin
-  r := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan', 'location_unit', 'bordo', 'location', 'oficina', 'observation_type', 'comportamento_inseguro', 'description', 'Sem óculos no esmeril', 'custom', '{"turno":"noite"}'::jsonb));
+  r := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo', 'location', 'oficina', 'observation_type', 'comportamento_inseguro', 'description', 'Sem óculos no esmeril', 'custom', '{"turno":"noite"}'::jsonb));
   c := public.obs_card_get((r ->> 'id')::uuid);
   assert not (c -> 'custom' ? 'turno'), 'observador não deveria ler o campo turno';
 end $$;
@@ -218,7 +217,7 @@ do $$ declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; begin
 end $$;
 select public.t_as('obs@t.com');
 do $$ declare r jsonb; begin
-  r := public.obs_create_card('da6148ce-4a6c-4785-874f-7bff19090f8e', gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'sayan',
+  r := public.obs_create_card('da6148ce-4a6c-4785-874f-7bff19090f8e', gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia',
     'location_unit', 'bordo', 'location', 'praca_maquinas', 'observation_type', 'condicao_insegura', 'description', 'Vazamento de óleo no gerador 2', 'custom', jsonb_build_object('turno', 'dia')));
   insert into public.t_ctx values ('card4', r ->> 'id');
 end $$;
@@ -272,5 +271,25 @@ do $$ declare c4 uuid := (select v from public.t_ctx where k = 'card4'); a uuid;
   perform public.obs_update_action(a, jsonb_build_object('status', 'concluida', 'execution_text', 'Junta trocada'));
   assert (public.obs_card_get(c4) ->> 'status') = 'aguardando_verificacao';
 end $$;
+
+-- 11. Modelo da planilha OBS CARD
+select public.t_as('obs@t.com');
+-- empresa não é obrigatória (modelo da planilha OBS CARD); se vier, precisa ser da lista
+do $$
+declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; r jsonb; c jsonb;
+begin
+  r := public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'location_unit', 'bordo', 'location', 'heliponto',
+    'observation_type', 'acidente', 'description', 'Sem empresa informada', 'custom', jsonb_build_object('turno', 'dia', 'subcategory', 'percepcao_risco', 'reporter_department', 'conves', 'wants_feedback', true)));
+  c := public.obs_card_get((r ->> 'id')::uuid);
+  assert c ->> 'company' is null and c -> 'custom' ->> 'subcategory' = 'percepcao_risco', 'cartão sem empresa';
+  begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'nao_existe', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'x'));
+    assert false, 'empresa fora da lista';
+  exception when raise_exception then assert sqlerrm = 'OBS_OPTION_INVALID:company'; end;
+  perform public.obs_update_card((r ->> 'id')::uuid, jsonb_build_object('company', 'utc'));
+  assert public.obs_card_get((r ->> 'id')::uuid) ->> 'company' = 'utc', 'empresa incluída depois';
+  perform public.obs_update_card((r ->> 'id')::uuid, jsonb_build_object('company', ''));
+  assert public.obs_card_get((r ->> 'id')::uuid) ->> 'company' is null, 'empresa retirada';
+end $$;
+
 reset role;
 select 'OK: fluxo completo' as resultado;

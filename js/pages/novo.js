@@ -5,6 +5,7 @@ import { sb, state, myEmail, myName, isQsms } from '../db.js';
 import { formFields, missingOnOpen, openPayload, uuid } from '../obs-rules.js';
 import { fieldLabel, actionError, PRODUCT } from '../obs-ui.js';
 import { renderField, photoPicker } from '../campos.js';
+import { riskMatrixGuide, hasMatrix } from '../matriz.js';
 import { saveDraft, loadDraft, clearDraft, submit, listOutbox, removeOutbox, shrinkImage } from '../outbox.js';
 
 const draftKey = () => `novo:${state.unit.id}:${myEmail()}`;
@@ -75,8 +76,11 @@ export async function render(el, _params, query, ctx = {}) {
     h('header', { class: 'pag-topo' }, h('div', {}, h('p', { class: 'label' }, `${PRODUCT()} · ${state.unit.name}`), h('h1', {}, t('New observation card')))),
     pending.length ? h('div', { class: 'aviso aviso-alerta' }, t('{n} card(s) not fully sent from this device.', { n: pending.length }),
       h('a', { class: 'btn btn-peq', href: '#/novo?pendente=1' }, t('Finish sending'))) : null,
+    riskMatrixGuide({ storeKey: 'obs:matriz-novo' }),
     h('section', { class: 'cartao' },
-      h('p', { class: 'muted' }, t('Fields 1 to 6 are required. You can send it before the QSMS classification and the final action. What you type is kept on this device until it is sent.')),
+      h('p', { class: 'muted' }, hasMatrix()
+        ? t('Fields marked with * are required. The QSMS evaluator classifies the risk later with the matrix above. What you type is kept on this device until it is sent.')
+        : t('Fields marked with * are required. You can send it before the QSMS classification and the final action. What you type is kept on this device until it is sent.')),
       form));
 }
 

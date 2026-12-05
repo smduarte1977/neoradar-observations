@@ -49,6 +49,7 @@ test('campos 1 a 6 obrigatórios na abertura e travados na ordem', () => {
   assert.deepEqual(missingOnOpen({ ...d, observer_name: '', observer_mode: 'me', description: 'x' }, CFG), [], '"Eu" usa o nome do login');
   assert.deepEqual(missingOnOpen({ ...d, observer_name: '', observer_mode: 'other', description: 'x' }, CFG), ['observer_name']);
   for (const k of LOCKED_OPEN) assert.ok(isRequired(CFG.fields.find((f) => f.key === k), 'open', 'x'));
+  assert.ok(!LOCKED_OPEN.includes('company'), 'empresa não é obrigatória');
   const tried = moveField(CFG, 'description', -1, 'form_order', (x) => !x.system);
   assert.deepEqual(formFields(tried, 'open').map((f) => f.key), formFields(CFG, 'open').map((f) => f.key));
 });
@@ -71,7 +72,8 @@ test('erros de configuração: campo publicado não some nem muda de tipo; 1 a 6
   assert.deepEqual(configErrors(pub, pub), []);
   assert.ok(configErrors({ fields: CFG.fields }, pub).some((e) => e.code === 'removed' && e.key === 'turno'));
   assert.ok(configErrors({ fields: [...CFG.fields, { ...f, type: 'number' }] }, pub).some((e) => e.code === 'type_changed'));
-  assert.ok(configErrors({ fields: CFG.fields.map((x) => (x.key === 'company' ? { ...x, active: false } : x)) }, CFG).some((e) => e.code === 'locked'));
+  assert.ok(configErrors({ fields: CFG.fields.map((x) => (x.key === 'location' ? { ...x, active: false } : x)) }, CFG).some((e) => e.code === 'locked'));
+  assert.ok(!configErrors({ fields: CFG.fields.map((x) => (x.key === 'company' ? { ...x, active: false } : x)) }, CFG).some((e) => e.code === 'locked'), 'empresa é opcional');
   assert.deepEqual(configErrors({ fields: [...CFG.fields, f, { ...f, key: 'turno_2' }].map((x) => (x.key === 'turno' ? { ...x, active: false, label: 'Turno antigo' } : x)) }, pub), [], 'renomear/desativar é permitido');
 });
 

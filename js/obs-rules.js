@@ -9,8 +9,8 @@ export const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select', 'mul
 export const CATEGORIES = ['identificacao', 'observacao', 'risco', 'tratativa', 'evidencias'];
 export const PLACES = ['open', 'treatment', 'table', 'filters', 'export'];
 export const STAGES = ['open', 'treatment', 'close'];
-// Campos 1 a 6 da abertura: sempre obrigatórios e na ordem fixa
-export const LOCKED_OPEN = ['observed_on', 'observer_name', 'company', 'location', 'observation_type', 'description'];
+// Campos da abertura sempre obrigatórios e de ordem fixa (empresa é opcional)
+export const LOCKED_OPEN = ['observed_on', 'observer_name', 'location', 'observation_type', 'description'];
 
 // ---------------------------------------------------------------- datas
 export function todayLocal(tz = 'America/Sao_Paulo', now = new Date()) {

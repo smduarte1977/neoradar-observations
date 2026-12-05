@@ -53,7 +53,7 @@ const BUILTIN = () => ({
   company: t('Company'), location: t('Observed location'), observation_type: t('Type of observation'), description: t('Description of the observation'),
   risk_text: t('Observed risk'), immediate_action: t('Immediate action'), suggestion: t('Suggestion to avoid or mitigate the risk'),
   action_taken: t('Action taken'), risk_class: t('Risk classification'), photos: t('Photos'), responsible: t('Responsible'),
-  department: t('Directed to'),
+  department: t('Directed to'), risk_severity: t('Severity'), risk_probability: t('Frequency'), evaluator: t('Card evaluator'),
 });
 export function fieldLabel(f) {
   if (!f) return '';
@@ -83,6 +83,9 @@ export function fieldText(f, card) {
   if (k === 'photos') return card.photos ? String(card.photos) : '';
   if (k === 'responsible') return (card.responsibles || []).map(personName).join(', ');
   if (k === 'department') return assignedText(card);
+  if (k === 'risk_severity') return matrixLevelLabel('severity', card.risk_severity);
+  if (k === 'risk_probability') return matrixLevelLabel('probability', card.risk_probability);
+  if (k === 'evaluator') return card.risk_classified_by ? personName(card.risk_classified_by) : '';
   if (f.builtin) return card[k] ?? '';
   const v = card.custom?.[k];
   if (v === undefined || v === null || v === '') return '';
@@ -96,6 +99,12 @@ export function fieldText(f, card) {
 }
 // "Máquinas (Chefe de Máquinas) · Chico" — departamento e pessoa para quem o cartão foi direcionado
 export const assignedText = (card) => [card.assigned_department ? optLabel('department', card.assigned_department) : '', card.assigned_name || ''].filter(Boolean).join(' · ');
+// Nome de um nível da matriz de risco (frequência/severidade) no idioma da tela
+export function matrixLevelLabel(axis, code) {
+  if (!code) return '';
+  const lv = (state.settings?.risk_matrix?.[axis] || []).find((x) => x.code === code);
+  return lv ? (lv.label_i18n?.[lang()] || lv.label || code) : code;
+}
 export const personName = (email) => (state.people || []).find((p) => p.email === email)?.name || email || '';
 
 export function parseHash() {

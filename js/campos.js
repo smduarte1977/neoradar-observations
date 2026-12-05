@@ -7,6 +7,7 @@ import { isRequired, ACCEPTED_MIME, MAX_BYTES, uuid } from './obs-rules.js';
 import { lang } from './i18n.js';
 
 const optLabelOf = (o) => o.label_i18n?.[lang()] || o.label;
+const helpOf = (f) => f.help_i18n?.[lang()] || f.help;
 
 // draft: objeto que recebe os valores; ctx: { stage, onChange(), photos: { render(f) }, readOnly }
 export function renderField(f, draft, ctx = {}) {
@@ -97,28 +98,33 @@ export function renderField(f, draft, ctx = {}) {
   // Campos criados pelo administrador
   const v = draft.custom?.[f.key];
   switch (f.type) {
-    case 'text': return wrap(h('input', { id, type: 'text', maxlength: 500, value: v ?? '', oninput: (e) => setCustom(e.target.value || null) }), f.help, 'meia');
-    case 'textarea': return wrap(textarea(id, v, (x) => setCustom(x || null)), f.help);
-    case 'number': return wrap(h('input', { id, type: 'number', step: 'any', value: v ?? '', oninput: (e) => setCustom(e.target.value === '' ? null : Number(e.target.value)) }), f.help, 'meia');
-    case 'date': return wrap(h('input', { id, type: 'date', value: v ?? '', onchange: (e) => setCustom(e.target.value || null) }), f.help, 'meia');
-    case 'select': return wrap(select(f.options_list, v, (x) => setCustom(x)), f.help, 'meia');
+    case 'text': return wrap(h('input', { id, type: 'text', maxlength: 500, value: v ?? '', oninput: (e) => setCustom(e.target.value || null) }), helpOf(f), 'meia');
+    case 'textarea': return wrap(textarea(id, v, (x) => setCustom(x || null)), helpOf(f));
+    case 'number': return wrap(h('input', { id, type: 'number', step: 'any', value: v ?? '', oninput: (e) => setCustom(e.target.value === '' ? null : Number(e.target.value)) }), helpOf(f), 'meia');
+    case 'date': return wrap(h('input', { id, type: 'date', value: v ?? '', onchange: (e) => setCustom(e.target.value || null) }), helpOf(f), 'meia');
+    case 'select': {
+      // opções com meta.types só aparecem para esses tipos de observação (ex.: Reconhecimento só em observação positiva)
+      const forType = (o) => !o.meta?.types?.length || !draft.observation_type || o.meta.types.includes(draft.observation_type);
+      if (v && optionsOf(f.options_list).some((o) => o.code === v && !forType(o))) { draft.custom = { ...(draft.custom || {}), [f.key]: null }; return renderField(f, draft, ctx); }
+      return wrap(select(f.options_list, v, (x) => setCustom(x), { filter: forType }), helpOf(f), 'meia');
+    }
     case 'multiselect': {
       const cur = new Set(Array.isArray(v) ? v : []);
       return wrap(h('div', { id, class: 'multi' }, optionsOf(f.options_list).map((o) => h('label', { class: 'campo-check' },
         h('input', { type: 'checkbox', checked: cur.has(o.code), onchange: (e) => { e.target.checked ? cur.add(o.code) : cur.delete(o.code); setCustom([...cur]); } }),
-        h('span', {}, optLabelOf(o))))), f.help);
+        h('span', {}, optLabelOf(o))))), helpOf(f));
     }
     case 'boolean': {
       const r = (val, text) => h('label', { class: 'campo-check' }, h('input', { type: 'radio', name: id, checked: v === val, onchange: () => setCustom(val) }), h('span', {}, text));
-      return wrap(h('div', { id, class: 'sim-nao' }, r(true, t('Yes')), r(false, t('No'))), f.help, 'meia');
+      return wrap(h('div', { id, class: 'sim-nao' }, r(true, t('Yes')), r(false, t('No'))), helpOf(f), 'meia');
     }
     case 'user':
       return wrap(h('select', { id, onchange: (e) => setCustom(e.target.value || null) }, h('option', { value: '' }, t('Choose…')),
-        (state.people || []).map((p) => h('option', { value: p.email, selected: p.email === v }, p.name))), f.help, 'meia');
+        (state.people || []).map((p) => h('option', { value: p.email, selected: p.email === v }, p.name))), helpOf(f), 'meia');
     case 'file':
-      return wrap(ctx.photos ? ctx.photos.render(f) : h('div', { class: 'muted' }, t('Files are added after the card is saved.')), f.help);
+      return wrap(ctx.photos ? ctx.photos.render(f) : h('div', { class: 'muted' }, t('Files are added after the card is saved.')), helpOf(f));
     default:
-      return wrap(h('input', { id, type: 'text', value: v ?? '', oninput: (e) => setCustom(e.target.value || null) }), f.help);
+      return wrap(h('input', { id, type: 'text', value: v ?? '', oninput: (e) => setCustom(e.target.value || null) }), helpOf(f));
   }
 }
 

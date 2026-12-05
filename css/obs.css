@@ -156,3 +156,55 @@ a.barra-linha:hover span { color: var(--link); }
   .texto-curto { max-width: none; }
 }
 @media (min-width: 861px) { .topo-novo { display: none; } }
+
+/* Matriz de risco de referência (frequência × severidade) */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.matriz-guia { border: 1px solid var(--line); border-left: 3px solid var(--warning); background: var(--surface-raised); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); }
+.matriz-guia > summary { cursor: pointer; font-weight: 600; list-style-position: inside; }
+.matriz-guia .matriz-titulo { color: var(--text); }
+.matriz-corpo { margin-top: var(--space-3); display: grid; gap: var(--space-3); }
+.matriz-corpo > p { margin: 0; }
+.matriz-rolagem { overflow-x: auto; }
+.matriz-tabela { border-collapse: separate; border-spacing: 3px; min-width: 520px; width: 100%; table-layout: fixed; }
+.matriz-tabela th { font-weight: 400; font-size: 0.82rem; text-align: center; padding: 4px; color: var(--text); vertical-align: middle; }
+.matriz-tabela th b { display: block; font-weight: 600; line-height: 1.2; }
+.matriz-tabela th small { color: var(--text-muted); }
+.matriz-tabela tbody th { text-align: right; width: 22%; }
+.matriz-canto { width: 22%; font-size: 0.72rem !important; color: var(--text-muted) !important; text-align: left !important; }
+.matriz-canto span { display: block; }
+.matriz-tabela td { padding: 0; }
+.matriz-celula { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 46px; width: 100%;
+  padding: 4px 2px; border: 2px solid transparent; color: var(--text); font: inherit; text-align: center; line-height: 1.15; }
+td.matriz-celula { display: table-cell; vertical-align: middle; }
+td.matriz-celula b, td.matriz-celula small { display: block; }
+.matriz-celula b { font-size: 1rem; }
+.matriz-celula small { font-size: 0.7rem; }
+button.matriz-celula { cursor: pointer; }
+button.matriz-celula:hover, button.matriz-celula:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.matriz-celula.marcada { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--surface-raised); font-weight: 700; }
+.mx-sem_risco, .mx-neutro { background: color-mix(in srgb, var(--text-muted) 18%, transparent); }
+.mx-baixo, .mx-signal { background: color-mix(in srgb, var(--signal) 40%, transparent); }
+.mx-medio, .mx-amber { background: color-mix(in srgb, #f2c230 58%, transparent); }
+.mx-alto { background: color-mix(in srgb, #f07a28 72%, transparent); }
+.mx-critico, .mx-alert { background: color-mix(in srgb, var(--alert) 82%, transparent); }
+.matriz-faixas { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); list-style: none; margin: 0; padding: 0; font-size: 0.85rem; }
+.matriz-faixas li { display: flex; align-items: center; gap: 6px; }
+.matriz-amostra { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--line); }
+.matriz-exemplo { margin: 0; font-size: 0.9rem; }
+.matriz-mais > summary { cursor: pointer; color: var(--link); font-size: 0.9rem; }
+.matriz-defs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); margin-top: var(--space-2); }
+.matriz-def dl { margin: var(--space-1) 0 0; display: grid; grid-template-columns: auto 1fr; gap: 2px var(--space-2); font-size: 0.85rem; }
+.matriz-def dt { font-weight: 600; }
+.matriz-def dd { margin: 0; color: var(--text-muted); }
+.modal .matriz-guia { margin: 0 0 var(--space-3); }
+.form-grade > .matriz-guia, .form-grade > p { grid-column: 1 / -1; }
+.cartao .matriz-guia { margin: var(--space-3) 0; }
+@media (max-width: 600px) {
+  .matriz-guia { padding: var(--space-3); }
+  .matriz-tabela { min-width: 0; border-spacing: 2px; }
+  .matriz-tabela th { font-size: 0.64rem; padding: 2px 1px; overflow-wrap: anywhere; hyphens: auto; }
+  .matriz-tabela tbody th, .matriz-canto { width: 24%; }
+  .matriz-canto { font-size: 0.62rem !important; }
+  .matriz-celula { min-height: 38px; }
+  .matriz-celula small { display: none !important; }
+}

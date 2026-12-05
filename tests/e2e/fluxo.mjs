@@ -52,7 +52,7 @@ async function open(browser, email, { mobile = false, lang = 'pt' } = {}) {
 const go = async (page, hash) => { await page.goto(`${BASE}/?t=${Date.now()}${hash}`); await page.waitForSelector('main.conteudo .carregando', { state: 'detached', timeout: 15000 }).catch(() => {}); await page.waitForTimeout(250); };
 
 async function fillOpen(page, { desc, type = 'condicao_insegura', location = 'conves' }) {
-  await page.selectOption('#c_company', 'sayan');
+  await page.selectOption('#c_company', 'granenergia');
   await page.selectOption('#c_location_unidade', 'bordo');
   await page.selectOption('#c_location', location);
   await page.selectOption('#c_observation_type', type);
@@ -69,9 +69,22 @@ try {
   await step('Celular: formulário de abertura com os campos na ordem fixa (1 a 6, descrição logo após o tipo)', async () => {
     await go(obs.page, '#/novo');
     const order = await obs.page.$$eval('.form-grade > .campo', (els) => els.map((e) => e.dataset.campo));
-    assert.deepEqual(order, ['observed_on', 'observer_name', 'company', 'location', 'observation_type', 'description', 'risk_text', 'immediate_action', 'suggestion', 'photos']);
+    assert.deepEqual(order, ['observed_on', 'observer_name', 'company', 'reporter_department', 'location', 'description', 'observation_type', 'subcategory', 'immediate_action', 'risk_text', 'suggestion', 'photos', 'wants_feedback']);
     assert.equal(await obs.page.inputValue('#c_observed_on'), new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }));
-    assert.equal(await obs.page.inputValue('#c_company'), 'sayan', 'empresa do observador sugerida');
+    assert.equal(await obs.page.locator('[data-campo="company"] .obrig').count(), 0, 'empresa é opcional');
+    // matriz de risco de referência aberta no alto do formulário
+    await obs.page.waitForSelector('.matriz-guia[open] .matriz-tabela');
+    assert.equal(await obs.page.locator('.matriz-guia .matriz-celula').count(), 25);
+    assert.ok(await obs.page.locator('.matriz-guia .matriz-exemplo:has-text("Médio (4 a 9)")').count(), 'exemplo explicado');
+    // subcategoria "Reconhecimento" só aparece para observação positiva
+    await obs.page.selectOption('#c_observation_type', 'condicao_insegura');
+    assert.equal(await obs.page.locator('#c_subcategory option[value="reconhecimento"]').count(), 0);
+    await obs.page.selectOption('#c_observation_type', 'boa_pratica');
+    assert.equal(await obs.page.locator('#c_subcategory option[value="reconhecimento"]').count(), 1);
+    await obs.page.selectOption('#c_subcategory', 'reconhecimento');
+    await obs.page.selectOption('#c_observation_type', 'condicao_insegura');
+    assert.equal(await obs.page.inputValue('#c_subcategory'), '', 'subcategoria inválida para o tipo é limpa');
+    await obs.page.screenshot({ path: `${SHOTS}/00-celular-matriz.png`, fullPage: true });
   });
   await step('Celular: envio sem os obrigatórios mostra o que falta', async () => {
     await obs.page.click('button:has-text("Enviar cartão")');
@@ -169,7 +182,12 @@ try {
     await q.page.click('button:has-text("Iniciar análise")');
     await q.page.waitForSelector('.selo-obs-em_analise');
     await q.page.click('button:has-text("Classificar risco")');
-    await q.page.selectOption('.modal select', 'alto');
+    // clicar na célula Provável × Moderado (4 × 3 = 12) preenche frequência, severidade e a classe Alto
+    await q.page.click('.modal button.matriz-celula[aria-label^="Provável × Moderado"]');
+    assert.equal(await q.page.inputValue('#cls_freq'), 'p4');
+    assert.equal(await q.page.inputValue('#cls_sev'), 's3');
+    assert.equal(await q.page.inputValue('.modal .campo:has(label:text-is("Classificação do risco")) select'), 'alto');
+    await q.page.screenshot({ path: `${SHOTS}/06b-computador-classificar-matriz.png` });
     await q.page.click('.modal button:has-text("Salvar")');
     await q.page.waitForSelector('.selo-risco-alert');
     await q.page.click('.barra-acoes button:has-text("Atribuir ação")');
@@ -249,7 +267,7 @@ try {
     await adm.page.check('.campo-cfg:has-text("turno") .lugares label:has-text("Tabela") input');
     await adm.page.check('.campo-cfg:has-text("turno") .lugares label:has-text("Filtros") input');
     await adm.page.click('button:has-text("Salvar rascunho")');
-    await adm.page.waitForSelector('text=Rascunho da versão 2');
+    await adm.page.waitForSelector('text=Rascunho da versão 3');
     // opções da lista do campo
     await go(adm.page, '#/config?aba=listas&lista=field%3Aturno');
     for (const name of ['Dia', 'Noite']) {
@@ -269,7 +287,7 @@ try {
     await go(adm.page, '#/config');
     await adm.page.click('button:has-text("Publicar")');
     await adm.page.click('.modal button:has-text("Confirmar")');
-    await adm.page.waitForSelector('text=Versão publicada 2');
+    await adm.page.waitForSelector('text=Versão publicada 3');
     await adm.page.screenshot({ path: `${SHOTS}/11-computador-config.png`, fullPage: true });
   });
   await step('Campo novo: aparece na abertura (obrigatório), na tabela e nos filtros; observador não lê o valor', async () => {
