@@ -208,3 +208,13 @@ button.matriz-celula:hover, button.matriz-celula:focus-visible { outline: 2px so
   .matriz-celula { min-height: 38px; }
   .matriz-celula small { display: none !important; }
 }
+
+/* Links de acesso */
+.compartilhar .link-linha { display: flex; gap: var(--space-2); }
+.compartilhar .link-acesso { text-transform: none !important; flex: 1; min-width: 0; font-family: var(--font-mono, monospace); font-size: 0.85rem; }
+.acoes-compartilhar { justify-content: flex-start; flex-wrap: wrap; }
+/* Seleção para apagar (administrador) */
+.sel-col { width: 36px; text-align: center; }
+.sel-col input { width: 18px; height: 18px; }
+.barra-apagar { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin: var(--space-2) 0; }
+.lista-apagar { max-height: 160px; overflow: auto; font-size: 0.85rem; margin: 0; padding-left: 1.2em; }

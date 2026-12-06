@@ -11,7 +11,19 @@ import { PRODUCT, parseHash, ROLE_LABEL } from './obs-ui.js';
 import { listOutbox } from './outbox.js';
 
 const cfgCentral = { central, local: sb, modulo: MODULO, localUrl: SUPABASE_URL, localChave: SUPABASE_KEY };
-const irParaLogin = () => location.replace(HUB_LOGIN);
+// Link de acesso (ex.: #/cartao/<id>): guarda a tela pedida antes do login e volta para ela depois
+const DESTINO = 'nr-obs-destino';
+function guardarDestino() {
+  try { if (location.hash.length > 2) localStorage.setItem(DESTINO, JSON.stringify({ hash: location.hash, at: Date.now() })); } catch { /* sem armazenamento */ }
+}
+function restaurarDestino() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DESTINO) || 'null');
+    localStorage.removeItem(DESTINO);
+    if (d && Date.now() - d.at < 2 * 3600e3 && location.hash.length <= 2 && /^#\/(cartao|novo|unidade|meus|acoes|painel)\b/.test(d.hash)) history.replaceState(null, '', d.hash);
+  } catch { /* sem armazenamento */ }
+}
+const irParaLogin = () => { guardarDestino(); location.replace(HUB_LOGIN); };
 const signOutAll = () => sairDeTudo(cfgCentral).finally(irParaLogin);
 
 iniciarIcones();
@@ -37,6 +49,7 @@ async function start() {
   try { r = await entrarAutomatico(cfgCentral); } catch { r = { session: null, motivo: 'indisponivel' }; }
   if (!r.session) {
     if (r.motivo === 'sem_central' || r.motivo === 'senha_provisoria' || r.motivo === 'login') {
+      guardarDestino();
       message(t('Sign in through NeoRadar Systems'), t('Opening NeoRadar Systems…'), h('a', { class: 'btn btn-primario', href: HUB_LOGIN }, t('Sign in')));
       setTimeout(irParaLogin, 900);
       return;
@@ -57,6 +70,7 @@ async function start() {
   let wanted = null;
   try { wanted = localStorage.getItem('nr-obs-unidade') || localStorage.getItem('nr-unidade'); } catch { /* sem armazenamento */ }
   await selectUnit((state.units.find((u) => u.code === wanted) || state.units[0]).code);
+  restaurarDestino();
   layout();
   window.addEventListener('hashchange', navigate);
   navigate();

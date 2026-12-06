@@ -213,7 +213,7 @@ export function table(cols, rows, { empty, onClick } = {}) {
     h('tbody', {}, rows.map((r) => h('tr', {
       class: [onClick ? 'clicavel' : '', r._cls || ''].join(' ').trim() || null,
       onclick: onClick ? (e) => { if (!e.target.closest('button, a, input, select')) onClick(r); } : null,
-    }, cols.map((c) => h('td', { class: c.cls, 'data-rotulo': c.label }, c.value(r))))))));
+    }, cols.map((c) => h('td', { class: c.cls, 'data-rotulo': typeof c.label === 'string' ? c.label : null }, c.value(r))))))));
 }
 
 export const badge = (text, type = 'neutro') => h('span', { class: `selo selo-${type}` }, text);

@@ -69,7 +69,7 @@ try {
   await step('Celular: formulário de abertura com os campos na ordem fixa (1 a 6, descrição logo após o tipo)', async () => {
     await go(obs.page, '#/novo');
     const order = await obs.page.$$eval('.form-grade > .campo', (els) => els.map((e) => e.dataset.campo));
-    assert.deepEqual(order, ['observed_on', 'observer_name', 'company', 'reporter_department', 'location', 'description', 'observation_type', 'subcategory', 'immediate_action', 'risk_text', 'suggestion', 'photos', 'wants_feedback']);
+    assert.deepEqual(order, ['observed_on', 'observer_name', 'company', 'reporter_department', 'location', 'location_detail', 'description', 'observation_type', 'subcategory', 'immediate_action', 'risk_text', 'suggestion', 'photos', 'wants_feedback']);
     assert.equal(await obs.page.inputValue('#c_observed_on'), new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }));
     assert.equal(await obs.page.locator('[data-campo="company"] .obrig').count(), 0, 'empresa é opcional');
     // matriz de risco de referência aberta no alto do formulário
@@ -267,7 +267,7 @@ try {
     await adm.page.check('.campo-cfg:has-text("turno") .lugares label:has-text("Tabela") input');
     await adm.page.check('.campo-cfg:has-text("turno") .lugares label:has-text("Filtros") input');
     await adm.page.click('button:has-text("Salvar rascunho")');
-    await adm.page.waitForSelector('text=Rascunho da versão 3');
+    await adm.page.waitForSelector('text=Rascunho da versão 4');
     // opções da lista do campo
     await go(adm.page, '#/config?aba=listas&lista=field%3Aturno');
     for (const name of ['Dia', 'Noite']) {
@@ -287,7 +287,7 @@ try {
     await go(adm.page, '#/config');
     await adm.page.click('button:has-text("Publicar")');
     await adm.page.click('.modal button:has-text("Confirmar")');
-    await adm.page.waitForSelector('text=Versão publicada 3');
+    await adm.page.waitForSelector('text=Versão publicada 4');
     await adm.page.screenshot({ path: `${SHOTS}/11-computador-config.png`, fullPage: true });
   });
   await step('Campo novo: aparece na abertura (obrigatório), na tabela e nos filtros; observador não lê o valor', async () => {
@@ -340,6 +340,46 @@ try {
     await go(q.page, '#/unidade?depto=maquinas');
     assert.equal(await q.page.locator('table.tabela tbody tr').count(), 1, 'filtro por departamento');
     await chefe.page.close();
+  });
+  await step('Links de acesso: link do cartão e do novo cartão; quem não entrou volta para o cartão depois do login', async () => {
+    const [c] = await sql("select id, protocol from obs_cards where description = 'Cabo elétrico solto no corredor'");
+    await go(q.page, `#/cartao/${c.id}?de=unidade`);
+    await q.page.click('.barra-acoes button:has-text("Link de acesso")');
+    const url = await q.page.inputValue('.modal input.link-acesso');
+    assert.match(url, new RegExp(`#/cartao/${c.id}$`));
+    assert.match(await q.page.getAttribute('.modal a:has-text("WhatsApp")', 'href'), /^https:\/\/wa\.me\/\?text=/);
+    await q.page.screenshot({ path: `${SHOTS}/13-computador-link-cartao.png` });
+    await q.page.click('.modal button:has-text("Copiar link")');
+    await q.page.waitForSelector('text=Link copiado.');
+    await q.page.keyboard.press('Escape');
+    await go(q.page, '#/unidade');
+    await q.page.click('button:has-text("Link para novo cartão")');
+    assert.match(await q.page.inputValue('.modal input.link-acesso'), /#\/novo$/);
+    await q.page.keyboard.press('Escape');
+    // destino guardado antes do login é restaurado ao entrar sem endereço
+    await q.page.evaluate((id) => localStorage.setItem('nr-obs-destino', JSON.stringify({ hash: `#/cartao/${id}`, at: Date.now() })), c.id);
+    await q.page.goto(`${BASE}/?t=${Date.now()}`);
+    await q.page.waitForSelector(`text=${c.protocol}`);
+    assert.match(q.page.url(), new RegExp(`#/cartao/${c.id}$`));
+  });
+  await step('Administrador: filtra, marca e apaga cartões que não são da unidade (cópia fica no registro)', async () => {
+    await go(q.page, '#/unidade');
+    assert.equal(await q.page.locator('.barra-apagar').count(), 0, 'QSMS não apaga');
+    const before = (await sql('select count(*)::int n from obs_cards'))[0].n;
+    await go(adm.page, '#/unidade?q=Cabo');
+    const rows = await adm.page.locator('table.tabela tbody tr').count();
+    assert.ok(rows >= 1);
+    await adm.page.check('table.tabela thead input[type=checkbox]');
+    await adm.page.waitForSelector(`text=${rows} selecionado(s)`);
+    await adm.page.click('.barra-apagar button:has-text("Apagar selecionados")');
+    assert.ok(await adm.page.locator('.modal button:has-text("Apagar")').last().isDisabled(), 'só apaga depois de digitar APAGAR');
+    await adm.page.fill('.modal textarea', 'Teste: cartão de outra embarcação');
+    await adm.page.fill('.modal input[type=text]', 'apagar');
+    await adm.page.screenshot({ path: `${SHOTS}/14-computador-apagar.png` });
+    await adm.page.click(`.modal button:has-text("Apagar ${rows} cartão(ões)")`);
+    await adm.page.waitForSelector(`text=${rows} cartão(ões) apagado(s).`);
+    assert.equal((await sql('select count(*)::int n from obs_cards'))[0].n, before - rows);
+    assert.equal((await sql("select count(*)::int n from obs_deleted_cards where reason = 'Teste: cartão de outra embarcação' and deleted_by = 'adm@t.com'"))[0].n, rows);
   });
   await step('Inglês e tema claro: telas traduzidas', async () => {
     const en = await open(browser, 'qsms@t.com', { lang: 'en' });

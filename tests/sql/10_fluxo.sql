@@ -136,13 +136,13 @@ begin
     'perms', jsonb_build_object('read', '["qsms","admin"]'::jsonb, 'edit', '[]'::jsonb),
     'show', jsonb_build_object('open', true, 'treatment', true, 'table', true, 'filters', true, 'export', true), 'form_order', 13, 'table_order', 3)));
   v := public.obs_config_save_draft(u, cfg);
-  assert v = 3;
+  assert v = 4;
   -- remover um campo publicado é recusado
   begin perform public.obs_config_save_draft(u, jsonb_build_object('fields', '[]'::jsonb)); assert false;
   exception when raise_exception then assert sqlerrm like 'OBS_CONFIG_FIELD_REMOVED%'; end;
   perform public.obs_option_save(u, null, 'field:turno', 'dia', 'Dia', '{}', 1, true, '{}');
   perform public.obs_option_save(u, null, 'field:turno', 'noite', 'Noite', '{}', 2, true, '{}');
-  assert public.obs_config_publish(u) = 3;
+  assert public.obs_config_publish(u) = 4;
   -- obrigatório na abertura agora
   begin perform public.obs_create_card(u, gen_random_uuid(), jsonb_build_object('observed_on', current_date, 'company', 'granenergia', 'location_unit', 'bordo', 'location', 'conves', 'observation_type', 'condicao_insegura', 'description', 'x'));
     assert false, 'campo turno obrigatório';
@@ -289,6 +289,39 @@ begin
   assert public.obs_card_get((r ->> 'id')::uuid) ->> 'company' = 'utc', 'empresa incluída depois';
   perform public.obs_update_card((r ->> 'id')::uuid, jsonb_build_object('company', ''));
   assert public.obs_card_get((r ->> 'id')::uuid) ->> 'company' is null, 'empresa retirada';
+end $$;
+
+-- 12. Administrador apaga cartões (com cópia no registro); QSMS e observador não podem
+select public.t_as('qsms@t.com');
+do $$ declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; c uuid := (select v from public.t_ctx where k = 'card3');
+begin
+  begin perform public.obs_delete_cards(u, jsonb_build_array(c), null); assert false, 'QSMS não apaga';
+  exception when raise_exception then assert sqlerrm = 'OBS_FORBIDDEN'; end;
+end $$;
+select public.t_as('adm@t.com');
+do $$ declare u uuid := 'da6148ce-4a6c-4785-874f-7bff19090f8e'; c uuid := (select v from public.t_ctx where k = 'card1'); n int;
+begin
+  n := public.obs_delete_cards(u, jsonb_build_array(c, gen_random_uuid()), 'cartão de outra embarcação');
+  assert n = 1, 'apaga só o que existe na unidade';
+  assert public.obs_delete_cards(u, '[]'::jsonb, null) = 0;
+end $$;
+reset role;
+do $$ declare c uuid := (select v from public.t_ctx where k = 'card1');
+begin
+  assert not exists (select 1 from public.obs_cards where id = c);
+  assert not exists (select 1 from public.obs_events where card_id = c) and not exists (select 1 from public.obs_actions where card_id = c);
+  assert exists (select 1 from public.obs_deleted_cards where card_id = c and deleted_by = 'adm@t.com'
+    and reason = 'cartão de outra embarcação' and snapshot -> 'card' ->> 'protocol' = protocol
+    and jsonb_array_length(snapshot -> 'events') > 0 and jsonb_array_length(snapshot -> 'actions') = 1);
+end $$;
+
+-- 13. Campo "Detalhe do local" publicado logo depois do local
+reset role;
+do $$ declare f jsonb := (select config from public.obs_field_configs where status = 'published'); lo int; ld int;
+begin
+  select (x ->> 'form_order')::int into lo from jsonb_array_elements(f -> 'fields') x where x ->> 'key' = 'location';
+  select (x ->> 'form_order')::int into ld from jsonb_array_elements(f -> 'fields') x where x ->> 'key' = 'location_detail';
+  assert ld = lo + 1, 'detalhe do local logo após o local';
 end $$;
 
 reset role;

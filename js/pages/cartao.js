@@ -1,13 +1,15 @@
 // Detalhe do cartão: dados, fotos da observação, classificação, ações (responsável, prazo, situação, evidências),
 // verificação/encerramento, reabertura e linha do tempo com autor e data. Botões conforme o perfil (o banco confere tudo).
 import { h, clear, t, fmt, toast, modal, errorMsg, todayISO } from '../ui.js';
-import { sb, q, rpc, state, role, myEmail, myDepartment, isQsms, signedUrl, loadSettings } from '../db.js';
+import { sb, q, rpc, state, role, myEmail, myDepartment, isQsms, signedUrl, loadSettings, isAdmin } from '../db.js';
 import { allowed, formFields, canReadField, canEditField, riskFromMatrix, photoPath, uuid, ACCEPTED_MIME, MAX_BYTES } from '../obs-rules.js';
 import { assignedText, fieldLabel, fieldText, statusBadge, riskBadge, typeBadge, actionBadge, optLabel, optionsOf, actionError, STATUS_LABEL, ACTION_LABEL, personName } from '../obs-ui.js';
 import { renderField } from '../campos.js';
+import { deleteCards } from '../apagar.js';
 import { riskMatrixGuide, matrixLabel, axisLabel, levelLabel } from '../matriz.js';
 import { shrinkImage } from '../outbox.js';
 import { cardPdf } from '../cartao-pdf.js';
+import { shareCard } from '../compartilhar.js';
 
 export async function render(el, params, query) {
   const id = params[0];
@@ -42,7 +44,9 @@ export async function render(el, params, query) {
       ? h('span', { class: 'muted small' }, t('Close after all actions are completed.')) : null,
     can.reopen ? h('button', { class: 'btn', onclick: () => textModal(t('Reopen card'), t('Reason for reopening'), '', (v) => run(() => rpc('obs_reopen', { p_card: id, p_reason: v }), t('Card reopened.')), true) }, t('Reopen')) : null,
     h('button', { class: 'btn', onclick: () => textModal(t('Comment'), t('Comment'), '', (v) => run(() => rpc('obs_add_comment', { p_card: id, p_comment: v }), t('Saved.')), true) }, t('Comment')),
-    h('button', { class: 'btn', onclick: () => cardPdf({ card, actions, events, files, config, role: r }) }, 'PDF'));
+    h('button', { class: 'btn', onclick: () => cardPdf({ card, actions, events, files, config, role: r }) }, 'PDF'),
+    h('button', { class: 'btn', onclick: () => shareCard(card) }, `🔗 ${t('Access link')}`),
+    isAdmin() ? h('button', { class: 'btn btn-perigo', onclick: () => deleteCards([card], () => { location.hash = `#/${query.get('de') || 'unidade'}`; }) }, t('Delete card')) : null);
 
   // ------------------------------------------------ dados (campos da tratativa que o perfil lê)
   const info = (label, value, cls) => h('div', { class: `info ${cls || ''}` }, h('span', { class: 'label' }, label), h('div', {}, value === '' || value == null ? '—' : value));

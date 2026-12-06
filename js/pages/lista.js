@@ -1,7 +1,9 @@
 // Meus cartões (observei, preenchi ou tenho ação) e Cartões da unidade (QSMS e Administrador).
 // Busca por protocolo ou descrição, filtros, colunas na ordem configurada e exportação em Excel com os filtros atuais.
 import { h, clear, t, table, downloadExcel, toast, errorMsg, fmt, todayISO } from '../ui.js';
-import { state, role, loadCards, loadActions, isQsms } from '../db.js';
+import { state, role, loadCards, loadActions, isQsms, isAdmin } from '../db.js';
+import { shareNewCard } from '../compartilhar.js';
+import { deleteCards } from '../apagar.js';
 import { applyFilters, tableColumns, exportFields, filterFields, canReadField } from '../obs-rules.js';
 import { PRODUCT, fieldLabel, fieldText, statusBadge, riskBadge, typeBadge, optionsOf, optLabel, readFilters, filtersQuery,
   STATUS_LABEL, ACTION_LABEL, personName } from '../obs-ui.js';
@@ -87,15 +89,41 @@ export async function render(el, _params, query, ctx) {
     } catch (e) { toast(errorMsg(e), 'erro'); }
   };
 
+  // Administrador: marcar cartões (filtrados) e apagar os que não são da unidade
+  const canDelete = scope === 'unit' && isAdmin();
+  const picked = new Set();
+  const delBtn = h('button', { class: 'btn btn-perigo', type: 'button', disabled: true,
+    onclick: () => deleteCards(list.filter((c) => picked.has(c.id)), () => render(el, _params, query, ctx)) }, t('Delete selected'));
+  const pickedInfo = h('span', { class: 'muted' });
+  const boxes = [];
+  const refreshPick = () => {
+    delBtn.disabled = !picked.size; pickedInfo.textContent = t('{n} selected', { n: picked.size });
+    allBox.checked = picked.size > 0 && picked.size === list.length; allBox.indeterminate = picked.size > 0 && picked.size < list.length;
+  };
+  const allBox = h('input', { type: 'checkbox', 'aria-label': t('Select all shown'), onchange: (e) => {
+    for (const c of list) e.target.checked ? picked.add(c.id) : picked.delete(c.id);
+    for (const b of boxes) b.checked = e.target.checked;
+    refreshPick();
+  } });
+  if (canDelete) cols.unshift({ label: allBox, cls: 'sel-col', value: (card) => {
+    const b = h('input', { type: 'checkbox', 'aria-label': t('Select {p}', { p: card.protocol }), onchange: (e) => { e.target.checked ? picked.add(card.id) : picked.delete(card.id); refreshPick(); } });
+    boxes.push(b); return b;
+  } });
+  const delBar = canDelete && list.length ? h('div', { class: 'barra-apagar' }, delBtn, pickedInfo,
+    h('small', { class: 'muted' }, t('Filter the list, tick the cards that do not belong to this unit and delete them. Deleted cards are kept in a record for recovery.'))) : null;
+  if (canDelete) refreshPick();
+
   const title = scope === 'unit' ? t('Unit cards') : t('My cards');
   clear(el,
     h('header', { class: 'pag-topo' },
       h('div', {}, h('p', { class: 'label' }, `${PRODUCT()} · ${state.unit.name}`), h('h1', {}, title),
         h('p', { class: 'sub' }, t('{n} card(s) · {a} action(s)', { n: list.length, a: list.reduce((s, c) => s + Number(c.actions_total || 0), 0) }))),
       h('div', { class: 'pag-acoes' },
+        isQsms() ? h('button', { class: 'btn', type: 'button', onclick: shareNewCard }, `🔗 ${t('Link for a new card')}`) : null,
         h('button', { class: 'btn', type: 'button', onclick: exportXlsx, disabled: !list.length }, t('Export Excel')),
         h('a', { class: 'btn btn-primario', href: '#/novo' }, `+ ${t('New observation card')}`))),
     filters,
+    delBar,
     table(cols, list, {
       empty: cards.length ? t('No cards with these filters.') : (scope === 'mine' ? t('You have no cards yet. Use “New observation card”.') : t('No cards in this unit yet.')),
       onClick: (c) => { location.hash = `#/cartao/${c.id}?de=${scope === 'unit' ? 'unidade' : 'meus'}`; },
